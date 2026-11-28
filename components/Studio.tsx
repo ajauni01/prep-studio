@@ -10,7 +10,7 @@ import {
   FileDown, FileText, Filter, Flag, Globe2, GraduationCap, Layers3, Lightbulb,
   Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, LogOut, Menu, MessageCircleQuestion,
   MessageSquareText, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw,
-  Save, Search, Send, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star,
+  Save, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star,
   Target, Timer, Trash2, TrendingUp, UploadCloud, WandSparkles, Terminal, X,
 } from "lucide-react";
 import {
@@ -169,7 +169,6 @@ function AccountStudio({account}:{account:StudioAccount}){
  const [api,setApi]=useState<ApiStatus|null>(null);
  const [accessCode,setAccessCode]=useState("");
  const [showAccess,setShowAccess]=useState(false);
- const [authEmail,setAuthEmail]=useState("");
  const [accountRole,setAccountRole]=useState<'guest'|AccountRole>('guest');
  const [authLoading,setAuthLoading]=useState(false);
  const [authNotice,setAuthNotice]=useState("");
@@ -326,16 +325,16 @@ function AccountStudio({account}:{account:StudioAccount}){
  };
  const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);notice("Copied to clipboard.");}catch{notice("Copy failed. Try selecting the text manually.");}};
  const onGoogleLogin=async()=>{
-  if(!supabase||!googleSignInAvailable)return;
+  if(!supabase||!googleSignInAvailable||authLoading)return;
   setAuthLoading(true);setAuthNotice("");
-  const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:`${window.location.origin}/auth/callback`}});
-  if(error){setAuthNotice(error.message);setAuthLoading(false);}
- };
- const onCloudLogin=async()=>{
-  if(!supabase||!authEmail.includes("@"))return;
-  setAuthLoading(true);setAuthNotice("");
-  const {error}=await supabase.auth.signInWithOtp({email:authEmail.trim(),options:{emailRedirectTo:`${window.location.origin}/auth/callback`}});
-  setAuthNotice(error?error.message:"Check your email for the secure sign-in link.");setAuthLoading(false);
+  try{
+   const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:`${window.location.origin}/auth/callback`}});
+   if(error)throw error;
+  }catch{
+   setAuthNotice("Google sign-in is unavailable. Please try again.");
+  }finally{
+   setAuthLoading(false);
+  }
  };
  const deleteCurrent=async()=>{
   if(!active||!confirm(`Delete ${active.profile.company} and all saved answers? This cannot be undone.`))return;
@@ -374,19 +373,18 @@ function AccountStudio({account}:{account:StudioAccount}){
      const result=await supabase?.auth.signOut({ scope: 'local' });
      if(result?.error){setAuthNotice('Sign-out was unavailable. Please try again.');return;}
      setShowAuth(false);
-    }}><LogOut size={16}/> Sign out</button></>:<>
-    <p>Request a secure email link to sign in and save your preparation.</p>
-    {googleSignInAvailable&&<><button className="google-auth-btn" disabled={authLoading} onClick={onGoogleLogin}><span className="google-letter">G</span> Continue with Google</button><div className="auth-divider">or email</div></>}
-    <label>Email address<input type="email" value={authEmail} onChange={event=>setAuthEmail(event.target.value)} placeholder="you@example.com"/></label>
-    <button className="primary-btn modal-login" disabled={authLoading||!authEmail.includes('@')} onClick={onCloudLogin}>{authLoading?<LoaderCircle size={17} className="spin"/>:<Send size={17}/>} Send sign-in link</button>
-   </>}
+    }}><LogOut size={16}/> Sign out</button></>:googleSignInAvailable?
+    <button type="button" className="google-auth-btn" disabled={authLoading} onClick={onGoogleLogin}>
+     {authLoading?<LoaderCircle size={17} className="spin" aria-hidden="true"/>:<span className="google-letter" aria-hidden="true">G</span>}
+     {authLoading?'Opening Google…':'Continue with Google'}
+    </button>:<p>Google sign-in is unavailable.</p>}
    {authNotice&&<div className="info-strip" role="status">{authNotice}</div>}
   </div>
  </div>;
 
  if(hydrated && (!workspaces.length || forceOnboarding) && !onboardingDone && view==="create") return <>
-   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} email={session?.user.email} authReady={!!supabase}
-    onSignIn={()=>supabase?setShowAuth(true):notice("Sign-in is unavailable. You can still use the free demo.")}
+   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} email={session?.user.email} authReady={googleSignInAvailable}
+    onSignIn={()=>googleSignInAvailable?setShowAuth(true):notice("Sign-in is unavailable. You can still use the free demo.")}
     onExploreDemo={loadDemo}
     onPrepare={(p)=>{setForm(p);completeOnboarding();go("create");}}
     onLater={()=>{completeOnboarding();go("create");}}

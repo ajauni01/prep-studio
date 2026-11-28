@@ -33,7 +33,7 @@ export default function AuthCallback() {
   }, []);
 
   return <main style={{ maxWidth: 560, margin: '5rem auto', padding: '0 1.5rem' }}>
-    <h1>{failed ? 'Sign-in link unavailable' : 'Signing you in…'}</h1>
-    {failed && <><p>Request a new sign-in link and open it in the browser you used to request it.</p><Link href="/">Return to Prep Studio</Link></>}
+    <h1>{failed ? 'Unable to sign in' : 'Signing you in…'}</h1>
+    {failed && <><p>Return to Prep Studio and try signing in with Google again.</p><Link href="/">Return to Prep Studio</Link></>}
   </main>;
 }

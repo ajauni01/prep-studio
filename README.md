@@ -7,7 +7,7 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
 1. Install Node.js 22, Docker and the Supabase CLI v3. Run `npm ci` in this directory.
 2. Run `supabase start` to start the local database, Auth and Mailpit, and apply the versioned SQL in `supabase/migrations` to a new local stack. A database that already has data should use a migration command that preserves it.
 3. Create `.env.local` from `.env.example`. Use your local Supabase API URL and publishable or anon key. Add provider keys only if testing features that need them. Restrict the file to your account. This file is ignored by Git.
-4. Run `npm run check:supabase`, then run `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000`. For local email sign-in, request a link and open it from Mailpit at `http://127.0.0.1:56324` in the same browser session.
+4. Run `npm run check:supabase`, then run `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000`. To test sign-in, configure the [Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) for your Supabase project and set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`.
 5. Run `npm test`, `npm run typecheck`, `npm run build` and `npm audit --omit=dev --audit-level=high` before pushing changes.
 
 ## Hosted setup
@@ -28,7 +28,7 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
 
 With the Vercel GitHub integration, import the private repository and use Node.js 22. Add the Supabase URL and publishable key as public build settings. Keep AI, admin and other private credentials in Vercel Secret variables, scoped to the intended environment. `NEXT_PUBLIC_SITE_URL` enables indexing for the configured HTTPS origin. Leave it blank during the initial smoke test. Redeploy after changes to public build settings.
 
-In Supabase Auth, set Site URL to the confirmed deployment origin and add its exact `/auth/callback` URL under Redirect URLs. Add `http://127.0.0.1:3000/auth/callback` as well if you use the hosted project from your local dev server. Install a custom SMTP service for public magic links or configure Google OAuth and then set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`. Supabase's default email delivery is limited to project team addresses. For an invite-only test of metered endpoints, set `PREP_STUDIO_TEST_USER_IDS` to the test account UUIDs.
+In Supabase Auth, set Site URL to the confirmed deployment origin and add its exact `/auth/callback` URL under Redirect URLs. Add `http://127.0.0.1:3000/auth/callback` as well if you use the hosted project from your local dev server. Configure Google OAuth, set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true` in Vercel, and redeploy. For an invite-only test of metered endpoints, set `PREP_STUDIO_TEST_USER_IDS` to the test account UUIDs.
 
 ## AI and optional services
 
