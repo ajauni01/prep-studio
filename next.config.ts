@@ -1,10 +1,7 @@
 import type { NextConfig } from "next";
-import { isSupabasePublishableKey } from './lib/supabase-config';
+import { validatePublicSupabaseConfig } from './lib/supabase-config';
 
-const publicSupabaseKeys = [process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY];
-if (publicSupabaseKeys.some(value => value?.trim() && !isSupabasePublishableKey(value.trim()))) {
-  throw new Error('Use a Supabase publishable or legacy anon key for public environment variables.');
-}
+validatePublicSupabaseConfig();
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

@@ -23,6 +23,46 @@ function loadTypeScript(filename,dependencies){
  target._compile(compiled,absolute);return target.exports;
 }
 
+function checkSupabaseConfiguration(){
+ const {readPublicSupabaseConfig,validatePublicSupabaseConfig}=loadTypeScript('lib/supabase-config.ts',{});
+ const url='NEXT_PUBLIC_SUPABASE_URL';
+ const publishable='NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY';
+ const anon='NEXT_PUBLIC_SUPABASE_ANON_KEY';
+ const variables=[url,publishable,anon];
+ const previous=variables.map(name=>process.env[name]);
+ const publicKey='sb_publishable_test';
+ const legacyKey=`e30.${Buffer.from(JSON.stringify({role:'anon'})).toString('base64url')}.signature`;
+ try{
+  for(const name of variables)delete process.env[name];
+  assert.strictEqual(readPublicSupabaseConfig(),null);
+  assert.doesNotThrow(validatePublicSupabaseConfig);
+  process.env[url]='https://database.example';
+  assert.throws(validatePublicSupabaseConfig,/SUPABASE_PUBLISHABLE_KEY together/);
+  process.env[publishable]='  ';
+  process.env[anon]=` ${legacyKey} `;
+  assert.doesNotThrow(validatePublicSupabaseConfig);
+  assert.deepStrictEqual(readPublicSupabaseConfig(),{url:'https://database.example',key:legacyKey});
+  process.env[publishable]=` ${publicKey} `;
+  process.env[url]=' https://database.example/ ';
+  assert.deepStrictEqual(readPublicSupabaseConfig(),{url:'https://database.example',key:publicKey});
+  process.env[url]='http://127.0.0.1:56321/';
+  assert.deepStrictEqual(readPublicSupabaseConfig(),{url:'http://127.0.0.1:56321',key:publicKey});
+  for(const invalidUrl of ['postgresql://user:password@db.example/db','http://database.example','https://database.example/rest/v1','https://user:password@database.example','https://database.example/?query']){
+   process.env[url]=invalidUrl;
+   assert.strictEqual(readPublicSupabaseConfig(),null);
+   assert.throws(validatePublicSupabaseConfig,{message:/Supabase API root/});
+  }
+  process.env[url]='https://database.example';
+  process.env[anon]='sb_secret_private_value';
+  assert.throws(validatePublicSupabaseConfig,{message:/publishable or legacy anon key/});
+ }finally{
+  for(const [index,name] of variables.entries()){
+   if(previous[index]===undefined)delete process.env[name];
+   else process.env[name]=previous[index];
+  }
+ }
+}
+
 async function checkAccountSwitch(){
  let account=null,effect,authChanged;
  const react={useState:()=>[account,value=>{account=value;}],useEffect:callback=>{effect=callback;}};
@@ -67,4 +107,5 @@ async function checkAccountSwitch(){
  assert.strictEqual(await firstClient.accessToken(),'account-a-token','A pending database request must keep its original session');
  assert.strictEqual(await secondClient.accessToken(),'account-b-token');
 }
-checkAccountSwitch().then(()=>console.log('PASS: dependency and route safety, account switching, draft cleanup, and session-bound workspace requests.')).catch(error=>{console.error(error);process.exitCode=1;});
+checkSupabaseConfiguration();
+checkAccountSwitch().then(()=>console.log('PASS: dependency and route safety, Supabase configuration, account switching, draft cleanup, and session-bound workspace requests.')).catch(error=>{console.error(error);process.exitCode=1;});

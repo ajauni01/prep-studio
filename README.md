@@ -4,19 +4,31 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
 
 ## Development
 
-1. Install Node.js 22, Docker and the Supabase CLI. Run `npm ci` in this directory.
+1. Install Node.js 22, Docker and the Supabase CLI v3. Run `npm ci` in this directory.
 2. Run `supabase start` to start the local database, Auth and Mailpit, and apply the versioned SQL in `supabase/migrations` to a new local stack. A database that already has data should use a migration command that preserves it.
 3. Create `.env.local` from `.env.example`. Use your local Supabase API URL and publishable or anon key. Add provider keys only if testing features that need them. Restrict the file to your account. This file is ignored by Git.
-4. Run `npm run dev -- --hostname 127.0.0.1`. For local email sign-in, open Mailpit at `http://127.0.0.1:56324` after requesting a link.
+4. Run `npm run check:supabase`, then run `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000`. For local email sign-in, request a link and open it from Mailpit at `http://127.0.0.1:56324` in the same browser session.
 5. Run `npm test`, `npm run typecheck`, `npm run build` and `npm audit --omit=dev --audit-level=high` before pushing changes.
 
 ## Hosted setup
 
-Use an isolated Supabase project. Apply `supabase/migrations` in filename order, preferably through the Supabase CLI with a linked project and reviewed migration history. The migrations grant workspace writes only to the authenticated owner and restrict privileged role management. Sync and quota checks use the user's verified session. Leave `SUPABASE_SECRET_KEY` unset unless the operator needs the admin role-management UI.
+1. Create or select a Supabase project. In its **Connect** dialog, copy the project API URL and publishable key to `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. Prep Studio uses Supabase Auth and the Data API to access Postgres under the signed-in user's session. [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+2. Use the project ref from the Supabase dashboard URL to link the CLI. Review the target and the pending migrations before applying them. [Supabase migration workflow](https://supabase.com/docs/guides/local-development/cli-workflows)
+
+   ```bash
+   supabase login
+   supabase link --project-ref <project-ref>
+   supabase migration list --remote
+   supabase db push --dry-run --remote
+   supabase db push --remote
+   ```
+
+   The migrations create the workspaces, account roles, and quota counters. Keep the Data API enabled with `public` in its exposed schemas. The migrations grant access by role and apply row-level security. Leave `SUPABASE_SECRET_KEY` unset unless you need the [admin role-management UI](ROLE_BASED_ACCESS_SETUP.md).
+3. Run `npm run check:supabase` to verify the URL and key against Auth, and verify the expected tables and functions are available through the Data API and deny anonymous requests. For the signed-in check, create a workspace, open it in a second browser session with the same account, and confirm that a different account cannot see it.
 
 With the Vercel GitHub integration, import the private repository and use Node.js 22. Add the Supabase URL and publishable key as public build settings. Keep AI, admin and other private credentials in Vercel Secret variables, scoped to the intended environment. `NEXT_PUBLIC_SITE_URL` enables indexing for the configured HTTPS origin. Leave it blank during the initial smoke test. Redeploy after changes to public build settings.
 
-In Supabase Auth, set Site URL to the confirmed deployment origin and add its exact `/auth/callback` URL. Install a custom SMTP service for public magic links or configure Google OAuth and then set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`. Supabase's default email delivery is limited to project team addresses. For an invite-only test of metered endpoints, set `PREP_STUDIO_TEST_USER_IDS` to the test account UUIDs.
+In Supabase Auth, set Site URL to the confirmed deployment origin and add its exact `/auth/callback` URL under Redirect URLs. Add `http://127.0.0.1:3000/auth/callback` as well if you use the hosted project from your local dev server. Install a custom SMTP service for public magic links or configure Google OAuth and then set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`. Supabase's default email delivery is limited to project team addresses. For an invite-only test of metered endpoints, set `PREP_STUDIO_TEST_USER_IDS` to the test account UUIDs.
 
 ## AI and optional services
 

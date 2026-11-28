@@ -51,7 +51,7 @@ The project runs on Vercel's Node.js runtime. `/api/generate` can require a long
 
 
 ### Role-based authentication (v10)
-- [ ] Execute `supabase/roles.sql`; verify signup trigger and RLS using two real Supabase accounts.
+- [ ] Apply the versioned migrations using the [hosted setup instructions](README.md#hosted-setup) and verify the signup trigger and row-level security with two Supabase accounts.
 - [ ] Set `PREP_STUDIO_ADMIN_USER_IDS` to founder's verified Supabase user UUID, not email; redeploy.
 - [ ] Verify `/api/auth/role` returns `user` for new accounts and `admin` for bootstrap admin.
 - [ ] Confirm a normal user cannot access `/admin/users` or mutate any `/api/admin/*` endpoint.

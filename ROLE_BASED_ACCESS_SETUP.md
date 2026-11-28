@@ -24,7 +24,7 @@ All newly registered accounts start as `user`. Access checks are made using veri
 ## Security rules
 
 - All `/api/admin/*` handlers reverify the bearer token and server role on **every** request. A revoked admin role therefore loses API privileges without waiting for a token refresh.
-- Only the server's Supabase service role can insert/update/delete `public.user_roles`. Authenticated clients may read only their own row via RLS.
+- The server's Supabase service role can insert and update `public.user_roles`. Authenticated clients can read only their own row via RLS.
 - Bootstrap administrators (from `PREP_STUDIO_ADMIN_USER_IDS`) cannot be demoted from the UI. The hosting operator must remove an ID from the environment variable to revoke bootstrap access.
 - Administrators cannot alter their own role via `/admin/users`, preventing accidental self-lockout.
 - The UI hides admin tools from regular users, but it is the backend checks that provide the actual security boundary.
