@@ -7,7 +7,9 @@ function load(rel,imports={}){
  const m=new Module(f,module);m.filename=f;m.paths=module.paths;m.require=(name)=>imports[name]||require(name);m._compile(js,f);return m.exports;
 }
 const alice='00000000-0000-4000-a000-000000000001',bob='00000000-0000-4000-a000-000000000002';
-const original=process.env.PREPCANVAS_ADMIN_USER_IDS;
+const settings=['PREPCANVAS_ADMIN_USER_IDS','PREP_STUDIO_ADMIN_USER_IDS','PREP_STUDIO_SUPER_ADMIN_EMAIL'];
+const original=settings.map(name=>[name,process.env[name]]);
+const accountRoles=load('lib/account-roles.ts');
 const roleState=new Map([[alice,'admin'],[bob,'user']]);
 let lookups=0;
 const db={
@@ -23,13 +25,13 @@ const db={
  }
 };
 let activeUser=null;
-const roles=load('lib/roles.ts',{'./supabase-server':{
+const roles=load('lib/roles.ts',{'server-only':{},'./account-roles':accountRoles,'./supabase-server':{
  createSupabaseUserClient:request=>{assert(request instanceof Request);return db;}, getAuthenticatedUser:async()=>activeUser,
  isAccountUuid:value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 }});
 async function main(){
  const roleRequest=new Request('https://local.test/api/auth/role');
- delete process.env.PREPCANVAS_ADMIN_USER_IDS;
+ for(const setting of settings)delete process.env[setting];
  assert.equal(await roles.roleForUser(alice,roleRequest),'admin');
  assert.equal(await roles.roleForUser(bob,roleRequest),'user');
  roleState.set(alice,'user');assert.equal(await roles.roleForUser(alice,roleRequest),'user'); // no stale role cache
@@ -43,9 +45,20 @@ async function main(){
  process.env.PREPCANVAS_ADMIN_USER_IDS=bob;
  assert.equal(await roles.roleForUser(bob,roleRequest),'admin'); // explicit environment bootstrap
  assert.equal(roles.isBootstrapAdmin(bob),true);
+ process.env.PREP_STUDIO_SUPER_ADMIN_EMAIL='owner@example.test';
+ activeUser={id:alice,email:'OWNER@example.test',emailVerifiedForAdmin:false};
+ assert.equal((await roles.verifiedRole(roleRequest)).role,'admin');
+ activeUser.emailVerifiedForAdmin=true;
+ assert.equal((await roles.requireAdmin(roleRequest)).role,'super_admin');
+ activeUser.email='imposter@example.test';
+ assert.equal((await roles.requireAdmin(roleRequest)).role,'admin');
  activeUser=null;assert.equal(await roles.requireAdmin(new Request('https://local.test/api/admin/users')),null);
  assert.equal(roles.uuidValid('not-a-uuid'),false);
  await assert.rejects(()=>roles.roleForUser('not-a-uuid',roleRequest));
+ assert.equal(accountRoles.accountHome('super_admin'),'/admin');
+ assert.equal(accountRoles.accountHome('admin'),'/admin');
+ assert.equal(accountRoles.accountHome('user'),'/');
+ await checkVerifiedAuthMethods();
  const sql=read('supabase/migrations/20261127000300_user_roles.sql');
  for(const keyword of ['ENABLE ROW LEVEL SECURITY','REVOKE ALL ON public.user_roles','FOR SELECT TO authenticated','auth.uid()=user_id',"VALUES(NEW.id,'user')",'AFTER INSERT ON auth.users'])assert(sql.includes(keyword),keyword);
  for(const api of ['app/api/admin/users/route.ts','app/api/admin/users/[id]/route.ts'])assert(read(api).includes('requireAdmin(request)'),api);
@@ -54,33 +67,66 @@ async function main(){
  // Exercise protected role-change API, not just its source strings.
  const adminId=alice,subjectId=bob;
  let didWrite=false;
- const routeFor=(identity)=>load('app/api/admin/users/[id]/route.ts',{
+ const routeFor=(identity,targetEmail)=>load('app/api/admin/users/[id]/route.ts',{
   '@/lib/roles':{
    requireAdmin:async()=>identity,
    isBootstrapAdmin:(id)=>id===adminId,
+   isSuperAdminEmail:roles.isSuperAdminEmail,
    uuidValid:(id)=>roles.uuidValid(id),
    noStore:{'Cache-Control':'private, no-store'}
   },
-  '@/lib/supabase-server':{createSupabaseAdminClient:()=>({
-   auth:{admin:{getUserById:async(id)=>({data:{user:{id}},error:null})}},
+  '@/lib/supabase-server':{supabaseAdminConfigured:()=>true,createSupabaseAdminClient:()=>({
+   auth:{admin:{getUserById:async(id)=>({data:{user:{id,email:targetEmail}},error:null})}},
    from:()=>({upsert:async(input)=>{didWrite=true;assert.equal(input.user_id,subjectId);assert.equal(input.role,'admin');return {error:null};}})
   })}
  });
  const updateReq=(role)=>new Request('https://local.test/api/admin/users/'+subjectId,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
  const idParams=id=>({params:Promise.resolve({id})});
+ const superAdmin={id:adminId,role:'super_admin'};
  assert.equal((await routeFor(null).PATCH(updateReq('admin'),idParams(subjectId))).status,403);
- assert.equal((await routeFor({id:adminId,role:'admin'}).PATCH(updateReq('admin'),idParams(adminId))).status,403);
- assert.equal((await routeFor({id:subjectId,role:'admin'}).PATCH(updateReq('admin'),idParams(subjectId))).status,403);
- assert.equal((await routeFor({id:adminId,role:'admin'}).PATCH(updateReq('superadmin'),idParams(subjectId))).status,400);
+ assert.equal((await routeFor({id:adminId,role:'admin'}).PATCH(updateReq('admin'),idParams(subjectId))).status,403);
+ assert.equal((await routeFor(superAdmin).PATCH(updateReq('admin'),idParams(adminId))).status,403);
+ assert.equal((await routeFor({...superAdmin,id:subjectId}).PATCH(updateReq('user'),idParams(adminId))).status,403);
+ assert.equal((await routeFor(superAdmin,'OWNER@example.test').PATCH(updateReq('user'),idParams(subjectId))).status,403);
+ assert.equal((await routeFor(superAdmin).PATCH(updateReq('super_admin'),idParams(subjectId))).status,400);
  assert.equal(didWrite,false);
- assert.equal((await routeFor({id:adminId,role:'admin'}).PATCH(updateReq('admin'),idParams(subjectId))).status,200);
+ assert.equal((await routeFor(superAdmin).PATCH(updateReq('admin'),idParams(subjectId))).status,200);
  assert.equal(didWrite,true);
  assert(!/user\s*\.\s*user_metadata/.test(read('lib/roles.ts')));
  assert(read('components/Studio.tsx').includes("/api/auth/role"));
- assert(read('app/admin/users/page.tsx').includes("access!=='admin'"));
- console.log('PASS: default user, trusted admin, DB promotion/revocation, bootstrap-only, RLS, admin API guards and restricted admin screens.');
+ assert(read('app/auth/callback/page.tsx').includes('accountHome(role)'));
+ console.log('PASS: default user, verified super admin, delegated role changes, protected accounts, role routing and admin API authorization.');
 }
+
+async function checkVerifiedAuthMethods(){
+ const server=load('lib/supabase-server.ts',{
+  'server-only':{},
+  './supabase-config':{readPublicSupabaseConfig:()=>({url:'https://supabase.example',key:'test-key'})}
+ });
+ let user={id:alice,email:'owner@example.test',email_confirmed_at:'2026-11-28T10:00:00Z'};
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async url=>{
+  assert.equal(url,'https://supabase.example/auth/v1/user');
+  return Response.json(user);
+ };
+ const identity=(method,email=user.email)=>{
+  const claims=Buffer.from(JSON.stringify({email,amr:[{method}]})).toString('base64url');
+  return server.getAuthenticatedUser(new Request('https://local.test',{headers:{Authorization:`Bearer header.${claims}.signature`}}));
+ };
+ try{
+  for(const method of ['oauth','otp','magiclink','email/signup'])assert.equal((await identity(method)).emailVerifiedForAdmin,true);
+  assert.equal((await identity('password')).emailVerifiedForAdmin,false);
+  assert.equal((await identity('oauth','changed@example.test')).emailVerifiedForAdmin,false);
+  user={...user,email_confirmed_at:null};
+  assert.equal((await identity('oauth')).emailVerifiedForAdmin,false);
+  user={...user,is_anonymous:true};
+  assert.equal(await identity('oauth'),null);
+ }finally{globalThis.fetch=originalFetch;}
+}
+
 main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{
- if(original===undefined)delete process.env.PREPCANVAS_ADMIN_USER_IDS;
- else process.env.PREPCANVAS_ADMIN_USER_IDS=original;
+ for(const [name,value] of original){
+  if(value===undefined)delete process.env[name];
+  else process.env[name]=value;
+ }
 });

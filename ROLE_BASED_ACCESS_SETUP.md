@@ -1,39 +1,20 @@
-# Prep Studio v10 — Admin & Regular User Roles
+# Prep Studio admin dashboard
 
-This release adds role-based access control (RBAC) to the existing Supabase Google OAuth and email-magic-link accounts.
+Users sign in from Prep Studio using the configured email link or Google option. After Supabase confirms the session, Prep Studio routes regular users to the workspace and administrators to `/admin`. Administrators can return to the workspace and reopen the dashboard from Settings.
 
-## Access model
+| Action | User | Admin | Super admin |
+| --- | --- | --- | --- |
+| Manage their own workspace | Yes | Yes | Yes |
+| View the account directory and sign-in analytics |  | Yes | Yes |
+| Grant or revoke admin access for an existing account |  |  | Yes |
 
-| Action | User | Admin |
-| --- | --- | --- |
-| Sign in and manage their own workspaces | Yes | Yes |
-| Use roadmap, interview, coding practice | Yes, subject to normal access rules | Yes, subject to normal access rules |
-| View/change another account's role | No | Yes, except their own and bootstrap administrators |
-| View another person's private workspaces | No | No (RLS still isolates workspaces) |
+## Setup
 
-All newly registered accounts start as `user`. Access checks are made using verified Supabase access tokens and a **server-owned database role**. Client-side claims or user-editable metadata never grant admin privileges.
+1. Apply the migrations in `supabase/migrations`, including `20261128000100_admin_dashboard.sql`. The existing `user_roles` table stores delegated roles.
+2. Set `PREP_STUDIO_SUPER_ADMIN_EMAIL` to the intended account email and `SUPABASE_SECRET_KEY` to the project's secret key. Use server-only environment variables in Vercel for a deployed app, or `.env.local` for local development. Also set the Supabase URL and publishable key described in the [hosted setup guide](README.md#hosted-setup).
+3. Redeploy or restart the app. Sign in with the configured email using a Supabase email link or Google. The server verifies the current Supabase account, email confirmation and sign-in method before granting super-admin access.
+4. In **Users**, search for an account that already exists and select **Make admin**. Select **Revoke admin** to return it to the regular user role.
 
-## Required deployment steps
+The dashboard reports registrations, each account's latest successful sign-in, and aggregate account activity. The last sign-in time is recorded by Supabase Auth. The dashboard SQL function returns these fields and counts to the server's service role.
 
-1. Configure `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and **server-only** `SUPABASE_SECRET_KEY` in Vercel. Never expose the service-role key through `NEXT_PUBLIC_*`.
-2. Apply the versioned migrations in `supabase/migrations`. Existing user accounts are automatically backfilled with `user`.
-3. Sign in normally and copy **your Supabase Auth user UUID** from Dashboard > Authentication > Users. Configure `PREP_STUDIO_ADMIN_USER_IDS=<your-uuid>` on Vercel and redeploy. This bootstraps your first administrator without allowing self-promotion.
-4. Sign in as that administrator and open `/admin/users` to grant/revoke another account's admin access.
-5. Test two separate accounts on a live Supabase project: regular-user admin API denial; admin role promotion and immediate revocation; and a regular user's inability to modify `public.user_roles` via the public Supabase client.
-
-## Security rules
-
-- All `/api/admin/*` handlers reverify the bearer token and server role on **every** request. A revoked admin role therefore loses API privileges without waiting for a token refresh.
-- The server's Supabase service role can insert and update `public.user_roles`. Authenticated clients can read only their own row via RLS.
-- Bootstrap administrators (from `PREP_STUDIO_ADMIN_USER_IDS`) cannot be demoted from the UI. The hosting operator must remove an ID from the environment variable to revoke bootstrap access.
-- Administrators cannot alter their own role via `/admin/users`, preventing accidental self-lockout.
-- The UI hides admin tools from regular users, but it is the backend checks that provide the actual security boundary.
-
-## Endpoints
-
-- `GET /api/auth/role`: returns `guest`, `user`, or `admin` for the verified account.
-- `GET /api/admin/access`: compatible administrator check for existing clients.
-- `GET /api/admin/users?page=N`: paginated administrator-only list.
-- `PATCH /api/admin/users/:uuid`: administrator-only update with `{"role":"admin"}` or `{"role":"user"}`.
-
-**Testing status:** Source-level tests pass. A full production build and live Supabase Auth/RLS integration test have not yet been executed in an authenticated deployment.
+Every admin API checks the current role. Regular users can read their own role through row-level security. The super-admin account and legacy bootstrap IDs configured through `PREP_STUDIO_ADMIN_USER_IDS` are protected from dashboard role changes.

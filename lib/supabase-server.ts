@@ -4,7 +4,7 @@ import { readPublicSupabaseConfig } from './supabase-config';
 
 const serverAuth = { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false };
 const accountUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type AuthorizedUser = { id: string; email: string | null };
+type AuthorizedUser = { id: string; email: string | null; emailVerifiedForAdmin: boolean };
 
 export function isAccountUuid(value: string) {
   return accountUuid.test(value);
@@ -36,6 +36,17 @@ function bearerToken(request: Request) {
   return request.headers.get('authorization')?.match(/^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i)?.[1];
 }
 
+function verifiedEmailSession(token: string, email: string | null, confirmedAt: unknown) {
+  if (!email || typeof confirmedAt !== 'string' || !Number.isFinite(Date.parse(confirmedAt))) return false;
+  try {
+    // Supabase has already verified this token. Require a sign-in that proves account ownership.
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    return typeof claims.email === 'string' && claims.email.toLowerCase() === email.toLowerCase() &&
+      Array.isArray(claims.amr) && claims.amr.some((entry: { method?: string } | null) =>
+        entry?.method === 'oauth' || entry?.method === 'otp' || entry?.method === 'magiclink' || entry?.method === 'email/signup');
+  } catch { return false; }
+}
+
 // This client forwards the user's JWT so PostgREST applies their own RLS policies.
 export function createSupabaseUserClient(request: Request) {
   const config = readPublicSupabaseConfig();
@@ -54,8 +65,9 @@ export async function getAuthenticatedUser(request: Request): Promise<Authorized
       cache: 'no-store', signal: AbortSignal.timeout(9000), redirect: 'error',
     });
     if (!response.ok) return null;
-    const user = await response.json() as { id?: unknown; email?: unknown; is_anonymous?: unknown };
+    const user = await response.json() as { id?: unknown; email?: unknown; email_confirmed_at?: unknown; is_anonymous?: unknown };
     if (typeof user.id !== 'string' || !isAccountUuid(user.id) || user.is_anonymous === true) return null;
-    return { id: user.id, email: typeof user.email === 'string' ? user.email : null };
+    const email = typeof user.email === 'string' ? user.email : null;
+    return { id: user.id, email, emailVerifiedForAdmin: verifiedEmailSession(token, email, user.email_confirmed_at) };
   } catch { return null; }
 }

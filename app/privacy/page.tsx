@@ -1,7 +1,7 @@
 import LegalLayout from '@/components/LegalLayout';
-export default function Privacy(){return <LegalLayout title="Privacy policy" updated="November 27, 2026">
+export default function Privacy(){return <LegalLayout title="Privacy policy" updated="November 28, 2026">
  <h2>What we collect</h2><p>If you sign in, your account identifier and email are handled by Supabase Authentication and, where applicable, Google OAuth. We store your interview workspaces, optional background information, notes, generated content, responses, and progress in your browser and, if signed in, in Supabase.</p>
  <h2>AI and audio processing</h2><p>When you request AI practice, the configured provider receives the relevant text or uploaded audio. The configured services may include OpenAI, Groq or Google Gemini. Company research can use Tavily for public search queries. Live voice streams microphone audio and relevant editor or code snapshots directly to Google Gemini Live using a time-limited connection token. Browser audio previews are temporary. Each provider's terms govern its retention, review and model-improvement practices.</p>
- <h2>Technical logs and security</h2><p>Hosting and platform services may record standard operational and security logs, such as time of access, errors and IP addresses. Server-side usage limits protect AI and execution resources.</p>
+ <h2>Technical logs and security</h2><p>Hosting and platform services may record standard operational and security logs, such as time of access, errors and IP addresses. Authorized administrators can see account emails, roles, registration dates and most recent sign-in times to manage access and monitor usage. Server-side usage limits protect AI and execution resources.</p>
  <h2>Data controls</h2><p>Export or individually remove workspaces from the app. When you sign in, the database limits access to your own workspaces.</p>
  </LegalLayout>}

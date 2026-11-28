@@ -50,11 +50,11 @@ The project runs on Vercel's Node.js runtime. `/api/generate` can require a long
 
 
 
-### Role-based authentication (v10)
+### Admin dashboard
 - [ ] Apply the versioned migrations using the [hosted setup instructions](README.md#hosted-setup) and verify the signup trigger and row-level security with two Supabase accounts.
-- [ ] Set `PREP_STUDIO_ADMIN_USER_IDS` to founder's verified Supabase user UUID, not email; redeploy.
-- [ ] Verify `/api/auth/role` returns `user` for new accounts and `admin` for bootstrap admin.
-- [ ] Confirm a normal user cannot access `/admin/users` or mutate any `/api/admin/*` endpoint.
-- [ ] Promote another account and confirm that its access works, then demote it and confirm immediate revocation.
+- [ ] Set `PREP_STUDIO_SUPER_ADMIN_EMAIL` and `SUPABASE_SECRET_KEY` in the server environment and redeploy.
+- [ ] Sign in with the configured email and confirm that it opens `/admin` with the `super_admin` role.
+- [ ] Confirm that a regular account opens the workspace and receives a denial from `/api/admin/*`.
+- [ ] Promote another account and confirm it can read the dashboard. Revoke its role and confirm immediate loss of access.
 - [ ] Confirm users cannot alter `public.user_roles` through the public Supabase JS client.
-- [ ] Test role UI gates, disabled self-demotion and bootstrap admin protection in live browser.
+- [ ] Confirm only the super admin can grant or revoke admin roles, and the super-admin account is protected.

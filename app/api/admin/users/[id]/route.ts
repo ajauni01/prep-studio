@@ -1,11 +1,11 @@
-import {createSupabaseAdminClient} from '@/lib/supabase-server';
-import {requireAdmin,isBootstrapAdmin,uuidValid,noStore} from '@/lib/roles';
+import {createSupabaseAdminClient,supabaseAdminConfigured} from '@/lib/supabase-server';
+import {requireAdmin,isBootstrapAdmin,isSuperAdminEmail,uuidValid,noStore} from '@/lib/roles';
 export const runtime='nodejs';
-/** No self-promotion: only already-authorized admins may change another user's role. */
+/** Only the verified super administrator can change delegated roles. */
 export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){
  let admin;
  try{admin=await requireAdmin(request);}catch{return Response.json({error:'Role verification unavailable.'},{status:503,headers:noStore});}
- if(!admin)return Response.json({error:'Administrator access required.'},{status:403,headers:noStore});
+ if(admin?.role!=='super_admin')return Response.json({error:'Super administrator access required.'},{status:403,headers:noStore});
  const {id}=await params;
  if(!uuidValid(id))return Response.json({error:'Invalid account ID.'},{status:400,headers:noStore});
  if(id.toLowerCase()===admin.id.toLowerCase())return Response.json({error:'You cannot change your own admin role.'},{status:403,headers:noStore});
@@ -14,10 +14,13 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
  let body:unknown;try{body=await request.json();}catch{return Response.json({error:'Invalid JSON.'},{status:400,headers:noStore});}
  const role=(body&&typeof body==='object'&&(body as Record<string,unknown>).role);
  if(role!=='user'&&role!=='admin')return Response.json({error:'Role must be admin or user.'},{status:400,headers:noStore});
+ if(!supabaseAdminConfigured())return Response.json({error:'The server Supabase secret key is required for role management.'},{status:503,headers:noStore});
  try{
   const db=createSupabaseAdminClient();
   const {data:target,error:findError}=await db.auth.admin.getUserById(id);
-  if(findError||!target.user)return Response.json({error:'Account not found.'},{status:404,headers:noStore});
+  if(findError && findError.status!==404)throw findError;
+  if(!target?.user||target.user.is_anonymous)return Response.json({error:'Account not found.'},{status:404,headers:noStore});
+  if(isSuperAdminEmail(target.user.email))return Response.json({error:'The super administrator account is protected.'},{status:403,headers:noStore});
   const {error}=await db.from('user_roles').upsert({user_id:id,role,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   if(error)throw error;
   return Response.json({user:{id,role}},{headers:noStore});

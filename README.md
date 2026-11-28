@@ -23,7 +23,7 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
    supabase db push --remote
    ```
 
-   The migrations create the workspaces, account roles, and quota counters. Keep the Data API enabled with `public` in its exposed schemas. The migrations grant access by role and apply row-level security. Leave `SUPABASE_SECRET_KEY` unset unless you need the [admin role-management UI](ROLE_BASED_ACCESS_SETUP.md).
+   The migrations create the workspaces, account roles, quota counters, and admin dashboard query. Keep the Data API enabled with `public` in its exposed schemas. The migrations grant access by role and apply row-level security. See [admin dashboard setup](ROLE_BASED_ACCESS_SETUP.md) for the server-only settings that enable it.
 3. Run `npm run check:supabase` to verify the URL and key against Auth, and verify the expected tables and functions are available through the Data API and deny anonymous requests. For the signed-in check, create a workspace, open it in a second browser session with the same account, and confirm that a different account cannot see it.
 
 With the Vercel GitHub integration, import the private repository and use Node.js 22. Add the Supabase URL and publishable key as public build settings. Keep AI, admin and other private credentials in Vercel Secret variables, scoped to the intended environment. `NEXT_PUBLIC_SITE_URL` enables indexing for the configured HTTPS origin. Leave it blank during the initial smoke test. Redeploy after changes to public build settings.
