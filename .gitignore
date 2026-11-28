@@ -1,0 +1,14 @@
+node_modules
+.next
+.vercel
+.env*
+!.env.example
+*.log
+.DS_Store
+tsconfig.tsbuildinfo
+/public/sql-wasm.js
+/public/sql-wasm.wasm
+/supabase/.temp/
+/supabase/.branches/
+supabase/.temp/
+supabase/.branches/

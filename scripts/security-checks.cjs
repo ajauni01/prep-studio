@@ -1,0 +1,70 @@
+'use strict';
+const fs=require('fs'),assert=require('assert'),root=process.cwd();
+const Module=require('node:module'),path=require('node:path'),ts=require('typescript');
+const read=p=>fs.readFileSync(`${root}/${p}`,'utf8');
+const pkg=JSON.parse(read('package.json'));
+assert(Number(pkg.dependencies.next.split('.')[0].replace(/\D/g,''))>=15);
+const [major,minor,patch] = pkg.dependencies.next.replace(/^\^/,'').split('.').map(Number);
+assert(major>15||(major===15&&(minor>5||(minor===5&&patch>=29))),'Patched Next.js security release required');
+assert(read('lib/server.ts').includes('store:false'),'Disable AI response storage by default');
+assert(read('components/Studio.tsx').includes('roleready:workspaces:${ownerKey}'),'Browser cache must be per account');
+const config=read('next.config.ts');for(const name of ['X-Content-Type-Options','X-Frame-Options','Referrer-Policy','Permissions-Policy'])assert(config.includes(name));
+assert(fs.existsSync(`${root}/app/api/health/route.ts`));
+assert(!('stripe' in pkg.dependencies),'The free beta must not ship a Stripe client');
+for(const route of ['app/api/billing/checkout/route.ts','app/api/billing/webhook/route.ts','app/api/admin/coupons/route.ts','app/pricing/page.tsx']){
+ assert(!fs.existsSync(`${root}/${route}`),`Obsolete payment route: ${route}`);
+}
+
+function loadTypeScript(filename,dependencies){
+ const absolute=path.join(root,filename);
+ const compiled=ts.transpileModule(read(filename),{fileName:absolute,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
+ const target=new Module(absolute,module);target.filename=absolute;target.paths=module.paths;
+ target.require=id=>Object.hasOwn(dependencies,id)?dependencies[id]:id.startsWith('@/')||id.startsWith('./')?{}:require(id);
+ target._compile(compiled,absolute);return target.exports;
+}
+
+async function checkAccountSwitch(){
+ let account=null,effect,authChanged;
+ const react={useState:()=>[account,value=>{account=value;}],useEffect:callback=>{effect=callback;}};
+ const auth={onAuthStateChange:callback=>{
+  authChanged=callback;
+  return {data:{subscription:{unsubscribe(){}}}};
+ }};
+ const removed=[];
+ const savedStorage=globalThis.localStorage;
+ globalThis.localStorage={removeItem:key=>removed.push(key)};
+ try{
+  const Studio=loadTypeScript('components/Studio.tsx',{
+   react,'@/lib/supabase':{supabase:{auth}},'@/lib/supabase-config':{supabaseGoogleConfigured:()=>false}
+  }).default;
+  Studio();
+  const unsubscribe=effect();
+  authChanged('INITIAL_SESSION',null);
+  const guest=Studio();
+  authChanged('SIGNED_IN',{user:{id:'account-a'},access_token:'account-a-token'});
+  const first=Studio();
+  assert(guest.props.account.signal.aborted,'Guest work must stop when account ownership changes');
+  assert.notStrictEqual(first.key,guest.key);
+  authChanged('TOKEN_REFRESHED',{user:{id:'account-a'},access_token:'account-a-new-token'});
+  assert.strictEqual(Studio().props.account.signal,first.props.account.signal,'A token refresh preserves the same account workspace');
+  authChanged('SIGNED_IN',{user:{id:'account-b'},access_token:'account-b-token'});
+  const second=Studio();
+  assert(first.props.account.signal.aborted,'Requests from the previous account must be aborted');
+  assert.notStrictEqual(second.key,first.key,'The new account must mount fresh controls and drafts');
+  assert(removed.includes('roleready:onboarding-profile:account-a'),'The prior account résumé draft must be removed from browser storage');
+  assert(removed.includes('roleready:workspaces:account-a'),'The prior account workspace cache must be removed');
+  authChanged('SIGNED_IN',{user:{id:'account-a'},access_token:'account-a-return-token'});
+  assert.notStrictEqual(Studio().key,first.key,'Returning quickly to an account must still mount a fresh workspace');
+  unsubscribe();
+ }finally{if(savedStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=savedStorage;}
+
+ const {createWorkspaceClient}=loadTypeScript('lib/supabase.ts',{
+  '@supabase/supabase-js':{createClient:(_url,_key,options)=>options},
+  './supabase-config':{readPublicSupabaseConfig:()=>({url:'https://supabase.example',key:'configured-public-key'})}
+ });
+ const firstClient=createWorkspaceClient('account-a-token');
+ const secondClient=createWorkspaceClient('account-b-token');
+ assert.strictEqual(await firstClient.accessToken(),'account-a-token','A pending database request must keep its original session');
+ assert.strictEqual(await secondClient.accessToken(),'account-b-token');
+}
+checkAccountSwitch().then(()=>console.log('PASS: dependency and route safety, account switching, draft cleanup, and session-bound workspace requests.')).catch(error=>{console.error(error);process.exitCode=1;});

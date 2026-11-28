@@ -1,0 +1,12 @@
+const fs = require('fs'); const assert = require('assert');
+const base = process.cwd();
+const o = fs.readFileSync(base+'/components/OnboardingExperience.tsx','utf8');
+const s = fs.readFileSync(base+'/components/Studio.tsx','utf8');
+const g = fs.readFileSync(base+'/app/api/generate/route.ts','utf8');
+for(const step of ['welcome','tour','exercise','survey','review'])assert(o.includes(`"${step}"`),`Missing ${step} stage`);
+for(const x of ['Skip tour','Try a question for your role','No signup needed','company','role','spokenMock','panelQuestions','onPrepare','onExploreDemo','onSignIn','onboarding-profile'])assert(o.toLowerCase().includes(x.toLowerCase()),`Missing ${x}`);
+assert(o.includes('answer===1'), 'Demo answer validation missing');
+assert(s.includes('OnboardingExperience')&&s.includes('completeOnboarding'),'Onboarding not integrated in Studio');
+assert(g.includes('preferences.panelQuestions')&&g.includes('questionSplit'),'AI generation does not account for onboarding preferences');
+assert(o.includes('onPrepare(profile)') && s.includes('setForm(p)'), 'The review must carry the profile into the workspace');
+console.log('PASS: onboarding stages, free practice, survey preferences, and review-to-workspace handoff');

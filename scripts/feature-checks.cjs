@@ -1,0 +1,17 @@
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..');
+const file=p=>fs.readFileSync(path.join(root,p),'utf8');
+const check=(path,snippets)=>{const src=file(path);for(const word of snippets)assert(src.includes(word),`${path}: missing ${word}`);};
+check('components/PrepPlanBuilder.tsx',['Create my section','Generate topic questions','Custom mock test','questions:[...w.data.questions,q]','Time left','YOUR MOCK REVIEW']);
+check('components/CodingStudio.tsx',['rride-topic-builder','/api/code/challenge','pro:custom-tickets','LiveCodingCoach','Submit tests','Run code']);
+check('app/api/code/challenge/route.ts',['authorize(request)','checkLimit(auth.identifier,\'feedback\',request)','sampleOutput','Run code']);
+check('app/api/code/run/route.ts',["body.taskId==='freeform'&&mode==='custom'", "if(!task)return respondError('AI-generated tickets support Run code only"]);
+check('components/LiveCodingCoach.tsx',['AudioContext','getUserMedia','new WebSocket','contextUpdate','getChannelData','realtimeInput','mute']);
+check('app/api/voice/live-token/route.ts',['authorize(request)',"checkLimit(auth.identifier,'audio',request)",'auth_tokens','uses:1','liveConnectConstraints']);
+check('components/VoiceInterview.tsx',['LiveCodingCoach','Live interviewer conversation']);
+check('app/api/questions/expand/route.ts',["confidence:'role-aligned practice'",'Never present invented interview questions']);
+check('lib/tavily-research.ts',['search_depth','include_answer: false','auditTavilyCompanySources']);
+check('app/api/generate/route.ts',['writeCompactPack','limitedPack: true']);
+console.log('PASS: custom builder, topic coding, Gemini Live, and low-cost provider integration.');

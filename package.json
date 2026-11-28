@@ -1,0 +1,36 @@
+{
+  "name": "prep-studio-interview-platform",
+  "version": "12.0.0-beta.1",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/smoke-test.cjs && node scripts/onboarding-checks.cjs && node scripts/design-checks.cjs && node scripts/ide-checks.cjs && node scripts/security-checks.cjs && node scripts/feature-checks.cjs && node scripts/practice-track-checks.cjs && node scripts/role-aware-checks.cjs && node scripts/roadmap-checks.cjs && node scripts/company-roadmap-checks.cjs && node scripts/role-auth-checks.cjs && node scripts/company-agent-checks.cjs && node scripts/manager-agent-checks.cjs && node scripts/visual-cue-checks.cjs",
+    "postinstall": "node scripts/copy-sql-assets.cjs"
+  },
+  "dependencies": {
+    "@codesandbox/sandpack-react": "^2.20.0",
+    "@monaco-editor/react": "^4.7.0",
+    "@supabase/supabase-js": "^2.55.0",
+    "lucide-react": "^0.468.0",
+    "mammoth": "^1.10.0",
+    "monaco-editor": "^0.52.2",
+    "next": "16.4.6",
+    "pdf-parse": "^1.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/sql.js": "^1.4.9",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}

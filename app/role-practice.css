@@ -1,0 +1,70 @@
+.role-practice {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: clamp(1.5rem, 6vw, 5rem);
+  padding: clamp(1rem, 4vw, 3rem) 0;
+  scroll-margin-top: 1rem;
+}
+
+.role-practice-intro h2 {
+  margin: 0;
+  font-size: clamp(1.9rem, 3vw, 3.15rem);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.role-practice-intro p {
+  margin: 0.8rem 0 1.3rem;
+  max-width: 34ch;
+  line-height: 1.6;
+}
+
+.role-practice-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid #d9d5cf;
+  border-radius: 1rem;
+  background: #fffdf9;
+  color: #292723;
+}
+
+.role-practice-card label, .role-practice-card summary {
+  font-weight: 650;
+}
+
+.role-practice-card select, .role-practice-card textarea {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #a9a296;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.role-practice-card textarea {
+  resize: vertical;
+}
+
+.role-practice-question {
+  margin: 0.45rem 0;
+  font-weight: 550;
+  line-height: 1.55;
+}
+
+.role-practice-card summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.role-practice-card ul {
+  margin: 0.7rem 0 0;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+}
+
+@media (max-width: 700px) {
+  .role-practice { grid-template-columns: 1fr; }
+}
