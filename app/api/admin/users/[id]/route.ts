@@ -14,6 +14,7 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
  let body:unknown;try{body=await request.json();}catch{return Response.json({error:'Invalid JSON.'},{status:400,headers:noStore});}
  const role=(body&&typeof body==='object'&&(body as Record<string,unknown>).role);
  if(role!=='user'&&role!=='admin')return Response.json({error:'Role must be admin or user.'},{status:400,headers:noStore});
+ 
  if(!supabaseAdminConfigured())return Response.json({error:'The server Supabase secret key is required for role management.'},{status:503,headers:noStore});
  try{
   const db=createSupabaseAdminClient();
