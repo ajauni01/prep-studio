@@ -1,6 +1,7 @@
 import {supabaseGoogleConfigured,supabasePublicConfigured} from '@/lib/supabase-config';
 import {distributedRateLimitConfigured} from '@/lib/server';
 import {getResearchProvider} from '@/lib/research-provider';
+import {compilerConfigured} from '@/lib/judge0';
 export function GET(){
   const research=getResearchProvider();
   const authEnabled = supabasePublicConfigured();
@@ -13,7 +14,7 @@ export function GET(){
     researchProvider:research?.label||'not configured',
     researchAgentConfigured:Boolean(research),
     researchAgentVersion:'2.0',
-    codeExecutionConfigured: Boolean(process.env.JUDGE0_URL),
+    codeExecutionConfigured: compilerConfigured(),
     googleAuthAvailable: supabaseGoogleConfigured(),
     authEnabled,
     accessCodeRequired,

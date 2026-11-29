@@ -10,16 +10,37 @@ const CANDIDATES:Record<RunLanguage,RegExp[]>={
 function provider(){
  const raw=process.env.JUDGE0_URL?.trim().replace(/\/+$/,'');
  if(!raw)throw new Error('Remote execution is not configured. Add JUDGE0_URL to Vercel environment variables.');
- if(!/^https:\/\//i.test(raw)&&!(process.env.NODE_ENV!=='production'&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)))throw new Error('JUDGE0_URL must be HTTPS in production.');
+ const https = /^https:\/\//i.test(raw);
+ const localHttp = process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw);
+ if (!URL.canParse(raw) || !(https || localHttp)) {
+  throw new Error('JUDGE0_URL must be a valid HTTPS URL, or a loopback HTTP URL in development.');
+ }
  return raw;
 }
-function headers(extra?:Record<string,string>):Record<string,string>{
- const h:Record<string,string>={'Content-Type':'application/json',...(extra||{})};
- if(process.env.JUDGE0_API_KEY)h[process.env.JUDGE0_API_KEY_HEADER||'X-Auth-Token']=process.env.JUDGE0_API_KEY;
- return h;
+
+function rapidApiHost(url:string) {
+ const {hostname} = new URL(url);
+ if (hostname === 'judge0-ce.p.rapidapi.com' || hostname === 'judge0-extra-ce.p.rapidapi.com') return hostname;
 }
-async function requestJson(url:string,opts:RequestInit={},timeout=12000):Promise<Record<string,unknown>>{
- const response=await fetch(url,{...opts,headers:{...headers(),...(opts.headers as Record<string,string>||{})},signal:AbortSignal.timeout(timeout),cache:'no-store'});
+
+async function requestJson(url: string, options: Pick<RequestInit, 'method' | 'body'> = {}, timeout = 12000): Promise<Record<string, unknown>> {
+ const host = rapidApiHost(url);
+ const headers = new Headers({ 'Content-Type': 'application/json' });
+ if (host) {
+  const key = process.env.JUDGE0_RAPID_API_KEY?.trim();
+  if (!key) throw new Error('Set JUDGE0_RAPID_API_KEY to use Judge0 on RapidAPI.');
+  headers.set('X-RapidAPI-Key', key);
+  headers.set('X-RapidAPI-Host', host);
+ } else if (process.env.JUDGE0_API_KEY) {
+  headers.set(process.env.JUDGE0_API_KEY_HEADER || 'X-Auth-Token', process.env.JUDGE0_API_KEY);
+ }
+ const response = await fetch(url, {
+  ...options,
+  headers,
+  redirect: host ? 'error' : 'follow',
+  signal: AbortSignal.timeout(timeout),
+  cache: 'no-store'
+ });
  if(!response.ok){const msg=(await response.text().catch(()=>'')).slice(0,240);throw new Error(`Compiler service HTTP ${response.status}: ${msg}`);}
  return await response.json() as Record<string,unknown>;
 }
@@ -61,4 +82,10 @@ export async function executeJudge0(language:RunLanguage,source:string,stdin:str
  if(!result?.status||result.status.id<=2)throw new Error('Compiler timed out while waiting for a result. Try again.');
  return {stdout:decode(result.stdout).slice(0,16000),stderr:decode(result.stderr).slice(0,8000),compileOutput:decode(result.compile_output).slice(0,8000),message:decode(result.message).slice(0,2000),status:result.status.description||'Unknown',statusId:result.status.id,time:result.time||'',memory:result.memory??null};
 }
-export function compilerConfigured(){return !!process.env.JUDGE0_URL;}
+export function compilerConfigured() {
+ try {
+  return !rapidApiHost(provider()) || Boolean(process.env.JUDGE0_RAPID_API_KEY?.trim());
+ } catch {
+  return false;
+ }
+}

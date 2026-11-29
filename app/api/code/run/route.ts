@@ -7,7 +7,7 @@ export const maxDuration=90;
 export async function GET(){return Response.json({configured:compilerConfigured(),languages:LANGUAGES.map(l=>l.id)},{headers:{'Cache-Control':'no-store'}});}
 export async function POST(req:Request){
  const auth=await authorize(req);if(!auth.ok)return respondError(auth.message,auth.status);
- if(!compilerConfigured())return respondError('Compiler not configured. Add a private Judge0 endpoint in JUDGE0_URL.',503);
+ if(!compilerConfigured())return respondError('Compiler not configured. Set JUDGE0_URL and, for RapidAPI, JUDGE0_RAPID_API_KEY.',503);
  if(Number(req.headers.get('content-length')||0)>30000)return respondError('Request too large.',413);
  let body:Record<string,unknown>;
  try{body=await req.json();}catch{return respondError('Invalid JSON.');}
