@@ -59,6 +59,7 @@ async function main(){
  assert.equal(accountRoles.accountHome('admin'),'/admin');
  assert.equal(accountRoles.accountHome('user'),'/');
  await checkVerifiedAuthMethods();
+ await checkReferralLinks();
  const sql=read('supabase/migrations/20261127000300_user_roles.sql');
  for(const keyword of ['ENABLE ROW LEVEL SECURITY','REVOKE ALL ON public.user_roles','FOR SELECT TO authenticated','auth.uid()=user_id',"VALUES(NEW.id,'user')",'AFTER INSERT ON auth.users'])assert(sql.includes(keyword),keyword);
  for(const api of ['app/api/admin/users/route.ts','app/api/admin/users/[id]/route.ts'])assert(read(api).includes('requireAdmin(request)'),api);
@@ -95,7 +96,40 @@ async function main(){
  assert(!/user\s*\.\s*user_metadata/.test(read('lib/roles.ts')));
  assert(read('components/Studio.tsx').includes("/api/auth/role"));
  assert(read('app/auth/callback/page.tsx').includes('accountHome(role)'));
- console.log('PASS: default user, verified super admin, delegated role changes, protected accounts, role routing and admin API authorization.');
+ console.log('PASS: default user, verified super admin, delegated role changes, protected accounts, role routing, admin API authorization and personal referral links.');
+}
+
+async function checkReferralLinks() {
+ const {getReferralLink,isReferralCode}=load('lib/referrals.ts');
+ const site=process.env.NEXT_PUBLIC_SITE_URL;
+ const currentOrigin='http://127.0.0.1:3000';
+ const account='a0000000-0000-4000-a000-000000000001';
+ try {
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  const link=new URL(await getReferralLink(account,currentOrigin));
+  const code=link.searchParams.get('ref');
+  assert.equal(link.origin,currentOrigin);
+  assert.equal(link.pathname,'/');
+  assert.deepEqual([...link.searchParams.keys()],['ref']);
+  assert(isReferralCode(code));
+  assert(!link.href.includes(account.replaceAll('-','')));
+  assert.equal(await getReferralLink(account.toUpperCase(),currentOrigin),link.href);
+  assert.notEqual(new URL(await getReferralLink(bob,currentOrigin)).searchParams.get('ref'),code);
+  assert(!isReferralCode(null) && !isReferralCode('a'.repeat(31)) && !isReferralCode('g'.repeat(32)));
+  await assert.rejects(()=>getReferralLink('not-an-account',currentOrigin));
+
+  process.env.NEXT_PUBLIC_SITE_URL='https://prep.studio/';
+  const canonical=new URL(await getReferralLink(account,currentOrigin));
+  assert.equal(canonical.origin,'https://prep.studio');
+  assert.equal(canonical.searchParams.get('ref'),code);
+  for(const invalidSite of ['http://prep.studio','https://prep.studio/private','https://user@prep.studio','https://prep.studio/?mode=preview']){
+   process.env.NEXT_PUBLIC_SITE_URL=invalidSite;
+   assert.equal(await getReferralLink(account,currentOrigin),link.href);
+  }
+ } finally {
+  if(site===undefined)delete process.env.NEXT_PUBLIC_SITE_URL;
+  else process.env.NEXT_PUBLIC_SITE_URL=site;
+ }
 }
 
 async function checkVerifiedAuthMethods(){

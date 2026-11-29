@@ -8,7 +8,7 @@ import {
   Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck,
   ClipboardList, Clock3, Code2, Copy, Database, ExternalLink, Eye, EyeOff,
   FileDown, FileText, Filter, Flag, Globe2, GraduationCap, Layers3, Lightbulb,
-  Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, LogOut, Menu, MessageCircleQuestion,
+  Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, Menu, MessageCircleQuestion,
   MessageSquareText, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw,
   Save, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star,
   Target, Timer, Trash2, TrendingUp, UploadCloud, WandSparkles, Terminal, X,
@@ -30,6 +30,8 @@ import OnboardingExperience from "./OnboardingExperience";
 import { createWorkspaceClient, supabase } from "@/lib/supabase";
 import { supabaseGoogleConfigured } from '@/lib/supabase-config';
 import { isAdminRole, type AccountRole } from '@/lib/account-roles';
+import AccountDetails from '@/components/AccountDetails';
+import ProfileMenu from '@/components/ProfileMenu';
 import SignInPreview from '@/components/SignInPreview';
 import '@/app/workspace-ux.css';
 
@@ -185,6 +187,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const [authLoading,setAuthLoading]=useState(false);
  const [authNotice,setAuthNotice]=useState("");
  const [showAuth,setShowAuth]=useState(false);
+ const [signingOut,setSigningOut]=useState(false);
  const [quizStarted,setQuizStarted]=useState(false);
  const [quizStartAt,setQuizStartAt]=useState(0);
  const [quizElapsed,setQuizElapsed]=useState(0);
@@ -397,6 +400,22 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    setAuthNotice("Google sign-in is unavailable. Please try again.");
   }
  };
+ const showAccountDialog=()=>{
+  setAuthNotice("");
+  setShowAuth(true);
+ };
+ const signOut=async()=>{
+  if(!supabase||signingOut)return;
+  setSigningOut(true);
+  try{
+   const {error}=await supabase.auth.signOut({scope:"local"});
+   if(error)throw error;
+  }catch{
+   notice("Sign-out didn’t finish. Try again.");
+  }finally{
+   setSigningOut(false);
+  }
+ };
  const deleteCurrent=async()=>{
   if(!active||mockResumeLock.current||!confirm(`Delete ${active.profile.company}, its saved résumé and all saved answers? This cannot be undone.`))return;
   const id=active.id;
@@ -435,17 +454,14 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const currentPractice=active?.data.questions.find(q=>q.id===practiceId)||active?.data.questions[0];
  const showWorkspace=Boolean(active&&view!=="create"&&view!=="settings");
  const planModes=researchFirst&&api?.configured!==false?["research","free"]:["free","research"];
+ const accountMenu=session?<ProfileMenu user={session.user} onAccount={showAccountDialog} onSignOut={()=>void signOut()} signingOut={signingOut}/>:null;
+ const toastMessage=toast&&<div role="status" className="toast"><CheckCircle2 size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={14}/></button></div>;
  const authModal=showAuth&&supabase&&<dialog ref={openAccountDialog} className="pc-account-dialog" aria-labelledby="pc-account-title"
   onClose={()=>setShowAuth(false)} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}>
   <div className="modal">
-   <button className="modal-close" onClick={event=>event.currentTarget.closest("dialog")?.close()} aria-label="Close sign-in dialog"><X size={20}/></button>
-   <Brand/><h2 id="pc-account-title">{session?'Your Prep Studio account':'Sign in to Prep Studio'}</h2>
-   {session?<><p>Signed in as <strong>{session.user.email}</strong>. Your workspaces sync to your account.</p>
-    <button className="secondary-btn" onClick={async()=>{
-     const result=await supabase?.auth.signOut({ scope: 'local' });
-     if(result?.error){setAuthNotice('Sign-out was unavailable. Please try again.');return;}
-     setShowAuth(false);
-    }}><LogOut size={16}/> Sign out</button></>:googleSignInAvailable?<>
+   <button type="button" className="modal-close" onClick={event=>event.currentTarget.closest("dialog")?.close()} aria-label={session?"Close account":"Close sign-in dialog"}><X size={20}/></button>
+   <Brand/><h2 id="pc-account-title">{session?'Account':'Sign in to Prep Studio'}</h2>
+   {session?<AccountDetails user={session.user}/>:googleSignInAvailable?<>
     <SignInPreview phase={authLoading?'opening':'ready'}/>
     <button type="button" className="google-auth-btn" disabled={authLoading} onClick={onGoogleLogin}>
      <span className="google-letter" aria-hidden="true">G</span> Continue with Google
@@ -457,8 +473,8 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
 
  if(cacheOwner!==ownerKey)return <StudioLoading landingDetails={landingDetails}/>;
  if((!workspaces.length||forceOnboarding)&&!onboardingDone&&view==="create")return <>
-   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} email={session?.user.email} authReady={googleSignInAvailable} landingDetails={landingDetails}
-    onSignIn={()=>googleSignInAvailable?setShowAuth(true):notice("Sign-in is unavailable. You can still use the free demo.")}
+   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} accountMenu={accountMenu} authReady={googleSignInAvailable} landingDetails={landingDetails}
+    onSignIn={showAccountDialog}
     onExploreDemo={loadDemo}
     onPrepare={(p,mode)=>{
      setForm(p);
@@ -470,6 +486,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
     onLater={()=>{completeOnboarding();go("create");}}
    />
    {authModal}
+   {toastMessage}
   </>;
  return <div className="shell">
   {mobileMenu&&<div className="mobile-backdrop" onClick={()=>setMobileMenu(false)} />}
@@ -494,7 +511,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   <div className="main-frame">
    <header className="topbar">
     <div className="topbar-left"><button className="icon-btn mobile-hamburger" aria-label="Open navigation" aria-expanded={mobileMenu} aria-controls="workspace-sidebar" onClick={()=>setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumbs"><strong>{TITLE[view]}</strong></span></div>
-    <div className="topbar-right">{supabase?<button className="profile-control" onClick={()=>setShowAuth(true)}><span className="user-avatar">{session?.user.email?.charAt(0).toUpperCase()||<LogIn size={17}/>}</span><span>{session?.user.email?excerpt(session.user.email.split("@")[0],16):"Sign in"}</span>{session&&isAdminRole(accountRole)&&<span className="account-role-tag">{accountRole==='super_admin'?'Super admin':'Admin'}</span>}<ChevronDown size={14}/></button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>}</div>
+    <div className="topbar-right">{accountMenu||(supabase?<button type="button" className="profile-control" onClick={showAccountDialog}><LogIn size={17} aria-hidden="true"/> Sign in</button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>)}</div>
    </header>
    <main className="main-content">
     {error&&<div role="alert" className="error-banner"><CircleHelp size={18}/><span>{error}</span><button aria-label="Dismiss" onClick={()=>setError("")}><X size={16}/></button></div>}
@@ -669,14 +686,14 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
     </>}
 
     {view==="settings"&&<div className="settings-grid"><div><div className="section-kicker">YOUR ACCOUNT & DATA</div><h1 className="settings-title">Settings & preferences</h1><p className="settings-desc">Manage how research runs and keep your prep work safe.</p><section className="panel settings-card"><h3>AI connection</h3><p>Research and feedback are processed securely on Vercel server functions. API keys are never sent to visitors.</p><div className="settings-row"><span><Globe2 size={18}/> AI research provider</span><Pill tone={api?.configured?"green":"amber"}>{api?.configured?"Connected":"Not configured"}</Pill></div><div className="settings-row"><span><ShieldCheck size={18}/> Distributed rate limiting</span><Pill tone={api?.rateLimitConfigured?"green":"amber"}>{api?.rateLimitConfigured?"Enabled":"Not configured"}</Pill></div>{api?.accessCodeRequired&&<div className="code-setting"><label>Site access code <span className="small-muted">(stored for this browser session only)</span></label><div className="access-row"><input type={showAccess?"text":"password"} value={accessCode} onChange={e=>setAccessCode(e.target.value)} placeholder="Enter access code"/><button className="icon-btn" title="Toggle visibility" onClick={()=>setShowAccess(!showAccess)}>{showAccess?<EyeOff size={17}/>:<Eye size={17}/>}</button><button className="primary-btn" onClick={()=>{sessionStorage.setItem("roleready:access-code",accessCode);notice("Access code saved for this session.");}}>Save</button></div></div>}{!api?.publicEnabled&&<div className="info-strip">AI access is unavailable until sign-in or a site access code and shared request limits are configured.</div>}</section>
-     <section className="panel settings-card"><h3>First-time experience</h3><p>Replay the introductory tour, free practice exercise and interview setup.</p><button className="secondary-btn" onClick={()=>{localStorage.removeItem(onboardingKey);localStorage.setItem(`roleready:onboarding-stage:${session?.user.id||"guest"}`,"welcome");setOnboardingDone(false);setForceOnboarding(true);go("create");}}><Play size={16}/> Replay onboarding</button></section><section className="panel settings-card"><h3>Account & cloud sync</h3><p>{supabase?"Sign in to back up and sync your workspaces across devices.":"Workspaces are saved in this browser. Add Supabase credentials to enable user accounts and cross-device cloud sync."}</p><div className="settings-row"><span><LockKeyhole size={18}/> Account status</span><Pill tone={session?"green":"default"}>{session?session.user.email:"Local only"}</Pill></div>{supabase&&<button className="secondary-btn" onClick={()=>setShowAuth(true)}>{session?<><LogOut size={16}/> Account options</>:<><LogIn size={16}/> Sign in</>}</button>}</section>
+     <section className="panel settings-card"><h3>First-time experience</h3><p>Replay the introductory tour, free practice exercise and interview setup.</p><button className="secondary-btn" onClick={()=>{localStorage.removeItem(onboardingKey);localStorage.setItem(`roleready:onboarding-stage:${session?.user.id||"guest"}`,"welcome");setOnboardingDone(false);setForceOnboarding(true);go("create");}}><Play size={16}/> Replay onboarding</button></section><section className="panel settings-card"><h3>Account & cloud sync</h3><p>{session?"Your plans sync across devices when you use this account.":supabase?"Sign in to back up and sync your workspaces across devices.":"Workspaces are saved in this browser. Add Supabase credentials to enable user accounts and cross-device cloud sync."}</p><div className="settings-row"><span><LockKeyhole size={18}/> Account status</span><Pill tone={session?"green":"default"}>{session?session.user.email:"Local only"}</Pill></div>{supabase&&<button type="button" className="secondary-btn" onClick={showAccountDialog}>{session?"Account":<><LogIn size={16} aria-hidden="true"/> Sign in</>}</button>}</section>
      {session&&<section className="panel settings-card"><h3>Account role</h3><div className="settings-row"><span><ShieldCheck size={18}/> Current role</span><Pill tone={isAdminRole(accountRole)?'green':'default'}>{accountRole==='super_admin'?'Super administrator':accountRole==='admin'?'Administrator':accountRole==='user'?'Regular user':'Verifying role…'}</Pill></div></section>}{isAdminRole(accountRole)&&<section className="panel settings-card"><h3>Administrator tools</h3><p>Review accounts and sign-in activity.</p><a className="secondary-btn" href="/admin">Open admin dashboard <ArrowUpRight size={15}/></a></section>}
      <section className="panel settings-card"><h3>Export & recover</h3><p>Download your complete prep packets or back up all saved workspaces. Exports may contain your personal notes.</p><div className="settings-buttons"><button className="secondary-btn" onClick={()=>DownloadText("prepstudio_backup.json",JSON.stringify(workspaces,null,2),"application/json")}><ArrowDownToLine size={16}/> Export all data</button><button className="secondary-btn" onClick={()=>importRef.current?.click()}><UploadCloud size={16}/> Import backup</button><input ref={importRef} style={{display:"none"}} type="file" accept=".json,application/json" onChange={e=>{const file=e.target.files?.[0];if(file)importWorkspaces(file);e.target.value="";}}/></div></section>
      {active&&<section className="panel settings-card danger-card"><h3>Danger zone</h3><p>Permanently delete the current workspace and its practice history.</p><button className="danger-btn" onClick={deleteCurrent}><Trash2 size={16}/> Delete {active.profile.company}</button></section>}</div><aside className="panel privacy-side"><ShieldCheck size={28}/><h3>Your data, your control.</h3><p>Company research uses publicly available information. Questions, answers, and your background may be sent to the configured AI provider when you request generation or feedback.</p><p>If Supabase is enabled, workspaces are saved with per-user row-level access policies. Without it, data stays in your browser.</p><small>No real interviews or employer hiring decisions are accessed. Generated questions are practice unless explicitly sourced.</small></aside></div>}
 
    </main><footer className="footer"><span><Brand compact/> Prep Studio</span><span><a href="/privacy">Privacy</a> <span className="footer-dot">·</span> <a href="/terms">Terms</a> <span className="footer-dot">·</span> Independent of employers</span></footer>
   </div>
-  {toast&&<div role="status" className="toast"><CheckCircle2 size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={14}/></button></div>}
+  {toastMessage}
   {authModal}
  </div>;
 }

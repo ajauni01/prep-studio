@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Cloc
 import type { PrepPreferences, Profile } from "@/lib/types";
 import { initialProfile, STACK_SUGGESTIONS } from "@/lib/types";
 import { ROLE_FAMILIES, inferRoleFamily, isRoleFamily, roleFamilyDetails } from "@/lib/role-families";
+import { isReferralCode } from "@/lib/referrals";
 import HeroWorkflowPreview from "./HeroWorkflowPreview";
 import RolePractice from "./RolePractice";
 
@@ -14,7 +15,7 @@ type Props = {
   accountKey: string;
   signal: AbortSignal;
   signedIn: boolean;
-  email?: string;
+  accountMenu?: ReactNode;
   authReady: boolean;
   onSignIn: () => void;
   onExploreDemo: () => void;
@@ -58,7 +59,7 @@ function savedTheme(): Theme | null {
   return null;
 }
 
-export default function OnboardingExperience({ accountKey, signal, signedIn, email, authReady, onSignIn, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
+export default function OnboardingExperience({ accountKey, signal, signedIn, accountMenu, authReady, onSignIn, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
   const [stage, setStage] = useState<Stage>("welcome");
   const [history, setHistory] = useState<Stage[]>([]);
   const [preference, setPreference] = useState<Theme | null>(null);
@@ -69,6 +70,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, ema
   const [stackEntry, setStackEntry] = useState("");
   const [validation, setValidation] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [invited, setInvited] = useState(false);
   const destination = useRef<string | null>(null);
   const main = useRef<HTMLElement>(null);
   const dark = preference === null ? systemDark : preference === "dark";
@@ -113,6 +115,10 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, ema
     }
     setLoaded(true);
   }, [accountKey]);
+
+  useEffect(() => {
+    setInvited(isReferralCode(new URLSearchParams(window.location.search).get("ref")));
+  }, []);
 
   useEffect(() => {
     if (!loaded || signal.aborted) return;
@@ -210,8 +216,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, ema
         <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={toggleTheme}>
           {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
         </button>
-        {signedIn ? <span className="rr-signed"><CheckCircle2 size={15} aria-hidden="true"/><span>{email?.split("@")[0] || "Signed in"}</span></span>
-          : authReady && <button type="button" className="rr-signin" onClick={onSignIn}>Sign in <ArrowRight size={14} aria-hidden="true"/></button>}
+        {signedIn ? accountMenu : authReady && <button type="button" className="rr-signin" onClick={onSignIn}>Sign in <ArrowRight size={14} aria-hidden="true"/></button>}
       </nav>
     </header>
 
@@ -227,6 +232,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, ema
       {stage === "welcome" && <>
         <section className="rr-welcome">
           <div className="rr-welcome-copy">
+            {invited && <p className="journey-invite">You’re invited to try Prep Studio.</p>}
             <h1>Interview prep <em>built for your role.</em></h1>
             <p>Build a plan from public sources about your target company. Rehearse realistic questions out loud and get feedback for your next answer.</p>
             <div className="rr-cta-line">

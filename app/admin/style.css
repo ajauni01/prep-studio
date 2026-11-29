@@ -28,6 +28,8 @@
 }
 
 .admin-nav { min-height: 72px; }
+.admin-nav-with-profile .admin-nav-actions { margin-inline-start: auto; }
+.admin-nav-profile { flex: none; }
 .admin-brand, .admin-back, .admin-button, .admin-role {
   display: inline-flex;
   align-items: center;
@@ -64,9 +66,35 @@
 }
 
 .admin-button:hover:not(:disabled) { border-color: #9aaadd; background: #f3f5fd; color: var(--admin-blue); }
-.admin-header .admin-button { background: #222e4b; border-color: #4a5a7b; color: #f4f6ff; }
-.admin-header .admin-button:hover:not(:disabled) { background: #314166; color: #fff; }
 .admin-shell :focus-visible { outline: 2px solid #6b77db; outline-offset: 3px; }
+.admin-account-dialog {
+  width: min(430px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  border: 1px solid var(--admin-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--admin-ink);
+}
+
+.admin-account-dialog::backdrop { background: #121d3880; }
+.admin-account-content { position: relative; padding: 22px; }
+.admin-account-content h2 { margin: 0 44px 16px 0; font-size: 23px; }
+.admin-account-close {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--admin-muted);
+}
+
+.admin-account-close:hover { background: #f3f5fd; }
 .admin-main { padding-block: 42px 64px; }
 .admin-title-row { margin-bottom: 24px; align-items: end; }
 .admin-title-row h1 { font-size: clamp(31px, 4vw, 45px); letter-spacing: -.055em; }
@@ -177,6 +205,9 @@
 @media (max-width: 540px) {
   .admin-nav { flex-wrap: wrap; gap: 10px; padding-block: 12px; }
   .admin-nav-actions { gap: 10px; flex-wrap: wrap; justify-content: start; }
+  .admin-nav-with-profile { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .admin-nav-with-profile .admin-nav-actions { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+  .admin-nav-profile { grid-column: 2; grid-row: 1; justify-self: end; }
   .admin-main { padding-block: 25px 40px; }
   .admin-metric, .admin-activity, .admin-recent { padding: 13px; }
   .admin-directory-heading { align-items: start; flex-direction: column; padding: 14px; }

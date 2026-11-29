@@ -1,0 +1,168 @@
+.root {
+  --profile-text: var(--welcome-text, #28332b);
+  --profile-muted: var(--welcome-muted, #58645c);
+  --profile-card: var(--welcome-card, #fffefa);
+  --profile-raised: var(--welcome-raised, #edf1e9);
+  --profile-border: var(--welcome-line, #dce3d9);
+  --profile-accent: var(--welcome-green, #39634b);
+  --profile-focus: var(--welcome-accent, #ab5840);
+  --profile-trigger: var(--profile-text);
+  --profile-trigger-hover: var(--profile-raised);
+  position: relative;
+  min-width: 0;
+}
+
+.darkHeader {
+  --profile-trigger: #f2f5f8;
+  --profile-trigger-hover: #ffffff1a;
+}
+
+.root button.trigger,
+.root button.menuItem {
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--profile-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.root button.trigger {
+  min-height: 44px;
+  padding: 4px 7px;
+  gap: 8px;
+  border-radius: 9px;
+  color: var(--profile-trigger);
+  white-space: nowrap;
+}
+
+.root button.trigger:hover,
+.root button.trigger[aria-expanded="true"] {
+  background: var(--profile-trigger-hover);
+  color: var(--profile-trigger);
+}
+
+.root button.trigger:first-child,
+.root button.menuItem:first-child {
+  display: flex;
+}
+
+.triggerName {
+  max-inline-size: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trigger svg,
+.menuItem svg {
+  flex-shrink: 0;
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border: 1px solid var(--welcome-line, #d8e0d5);
+  border-radius: 50%;
+  background: var(--welcome-raised, #e9efe6);
+  color: var(--welcome-green, #3b654d);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dropdown {
+  position: absolute;
+  z-index: 60;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  inline-size: min(245px, calc(100vw - 34px));
+  padding: 5px;
+  border: 1px solid var(--profile-border);
+  border-radius: 12px;
+  background: var(--profile-card);
+  color: var(--profile-text);
+  box-shadow: 0 12px 28px #17231926, 0 2px 6px #17231913;
+}
+
+.identity {
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px 12px;
+  border-bottom: 1px solid var(--profile-border);
+  overflow-wrap: anywhere;
+}
+
+.identity strong {
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.identity span {
+  color: var(--profile-muted);
+  font-size: 12px;
+}
+
+.menu {
+  display: grid;
+  gap: 2px;
+  padding-top: 5px;
+}
+
+.root button.menuItem {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  gap: 9px;
+  border-radius: 8px;
+}
+
+.root button.menuItem:hover:not(:disabled),
+.root button.menuItem:focus-visible {
+  background: var(--profile-raised);
+  color: var(--profile-text);
+}
+
+.root button.menuItem:disabled {
+  opacity: .62;
+  cursor: default;
+}
+
+:global(.rr-onboarding[data-theme="dark"]) .root button.trigger,
+:global(.rr-onboarding[data-theme="dark"]) .root button.menuItem {
+  color: var(--profile-text);
+}
+
+.root button:focus-visible {
+  outline: 2px solid var(--profile-focus);
+  outline-offset: 2px;
+}
+
+.menuItem svg {
+  color: var(--profile-accent);
+}
+
+@media (max-width: 600px) {
+  .root button.trigger {
+    gap: 5px;
+    padding-inline: 5px;
+  }
+
+  .triggerName {
+    display: none;
+  }
+}

@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import {
-  Activity, ArrowLeft, ChevronLeft, ChevronRight, Layers3, LogOut, RefreshCw,
-  Search, ShieldCheck, UserRound, UserRoundPlus, Users,
+  Activity, ArrowLeft, ChevronLeft, ChevronRight, Layers3, RefreshCw,
+  Search, ShieldCheck, UserRound, UserRoundPlus, Users, X,
 } from 'lucide-react';
+import AccountDetails from '@/components/AccountDetails';
+import ProfileMenu from '@/components/ProfileMenu';
 import { supabase } from '@/lib/supabase';
 import type { AccountRole } from '@/lib/account-roles';
 
@@ -36,19 +38,15 @@ const chartDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'num
 const number = new Intl.NumberFormat();
 const roleNames: Record<AccountRole, string> = { user: 'User', admin: 'Admin', super_admin: 'Super admin' };
 
-function AdminHeader({ role, onSignOut, signingOut }: {
-  role?: 'admin' | 'super_admin'; onSignOut?: () => void; signingOut?: boolean;
-}) {
+function AdminHeader({ role, profile }: { role?: 'admin' | 'super_admin'; profile?: ReactNode }) {
   return <header className="admin-header">
-    <div className="admin-nav">
+    <div className={profile ? 'admin-nav admin-nav-with-profile' : 'admin-nav'}>
       <Link className="admin-brand" href="/"><span><Layers3 size={19} /></span> Prep Studio</Link>
       <div className="admin-nav-actions">
         {role && <span className={`admin-role ${role}`}><ShieldCheck size={13} /> {roleNames[role]}</span>}
         <Link className="admin-back" href="/"><ArrowLeft size={16} /> Prep workspace</Link>
-        {onSignOut && <button className="admin-button" type="button" disabled={signingOut} onClick={onSignOut}>
-          <LogOut size={16} /> {signingOut ? 'Signing out…' : 'Sign out'}
-        </button>}
       </div>
+      {profile && <div className="admin-nav-profile">{profile}</div>}
     </div>
   </header>;
 }
@@ -127,9 +125,14 @@ function SignedInDashboard({ session }: { session: Session }) {
   const [denied, setDenied] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const [accountOpen, setAccountOpen] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const token = session.access_token;
+  const openAccountDialog = useCallback((dialog: HTMLDialogElement | null) => {
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -188,21 +191,38 @@ function SignedInDashboard({ session }: { session: Session }) {
   }
 
   async function signOut() {
-    if (!supabase) return;
+    if (!supabase || signingOut) return;
     setSigningOut(true);
+    setSignOutError('');
     try {
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
       window.location.replace('/');
     } catch {
-      setError('Unable to sign out. Please try again.');
+      setSignOutError('Unable to sign out. Please try again.');
       setSigningOut(false);
     }
   }
 
   return <>
-    <AdminHeader role={data?.viewer.role} onSignOut={() => void signOut()} signingOut={signingOut} />
+    <AdminHeader role={data?.viewer.role} profile={
+      <ProfileMenu darkHeader user={session.user} onAccount={() => setAccountOpen(true)}
+        onSignOut={() => void signOut()} signingOut={signingOut} />
+    } />
+    {accountOpen && <dialog ref={openAccountDialog} className="admin-account-dialog" aria-labelledby="admin-account-heading"
+      onClose={() => setAccountOpen(false)} onClick={event => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}>
+      <div className="admin-account-content">
+        <h2 id="admin-account-heading">Your account</h2>
+        <button className="admin-account-close" type="button" aria-label="Close account" onClick={event => event.currentTarget.closest('dialog')?.close()}>
+          <X size={19} aria-hidden="true"/>
+        </button>
+        <AccountDetails user={session.user} />
+      </div>
+    </dialog>}
     <main className="admin-main">
+      {signOutError && <p className="admin-alert error" role="alert">{signOutError}</p>}
       {denied ? <AccessNotice title="Administrator access required" message="This account does not have access to the admin dashboard." /> : <>
         <div className="admin-title-row">
           <div><h1>Admin dashboard</h1><p>Account activity and access management</p></div>

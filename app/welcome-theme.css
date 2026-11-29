@@ -11,9 +11,6 @@
 }
 
 .rr-head-actions .rr-theme-toggle:hover { background: #eeefeb; }
-.rr-signed { min-width: 0; }
-.rr-signed svg { flex: none; }
-.rr-signed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 600px) {
   .rr-head-actions { min-width: 0; margin-left: 8px; }
@@ -89,7 +86,7 @@
         .rr-advanced-trigger, .rr-sheet-heading > span, .rr-survey label strong,
         .rr-tour-item.active > span, .rr-tour-item.active svg, .rr-answer-feedback button,
         .rr-head-actions button:hover, .rr-foot a:hover, .rr-foot button:hover) { color: var(--welcome-accent); }
-    :is(.rr-signed, .rr-welcome-proof svg, .rr-plan-features svg,
+    :is(.rr-welcome-proof svg, .rr-plan-features svg,
         .rr-tour-list-items svg, .rr-step-track > span.is-done,
         .rr-unlock-card-head span:last-child) { color: var(--welcome-green); }
 
