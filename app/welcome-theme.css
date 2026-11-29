@@ -56,19 +56,19 @@
     background: var(--welcome-page);
     color: var(--welcome-text);
 
-    :is(.rr-head, .rr-foot, .rr-window-bar, .rr-window-side, .rr-bottom-rule,
+    :is(.rr-head, .rr-foot,
         .rr-tour-item, .rr-tour-panel-top, .rr-tour-panel-foot, .rr-exercise-meta,
         .rr-exercise-footer, .rr-advanced, .rr-plan-summary, .rr-plan-summary > div,
         .rr-plan-features, .rr-answer-options button > span) { border-color: var(--welcome-line); }
 
-    :is(.rr-window, .rr-window-key, .rr-tour-panel, .rr-exercise-card, .rr-answer-options button,
+    :is(.rr-tour-panel, .rr-exercise-card, .rr-answer-options button,
         .rr-form-sheet, .rr-track-sheet, .rr-tracks button, .rr-unlock-card, .role-practice-card) {
       background: var(--welcome-card);
       border-color: var(--welcome-line);
       color: var(--welcome-text);
     }
-    :is(.rr-window-bar, .rr-window-side, .rr-situation, .rr-tour-list-items > div,
-        .rr-stack-entry button, .rr-stack-tags button, .rr-side-link.chosen) {
+    :is(.rr-situation, .rr-tour-list-items > div,
+        .rr-stack-entry button, .rr-stack-tags button) {
       background: var(--welcome-raised);
       border-color: var(--welcome-line);
       color: var(--welcome-text);
@@ -79,18 +79,17 @@
       color: var(--welcome-text);
     }
     :is(p, .rr-logo small, .rr-head-actions button, .rr-btn-text, .rr-back-link, .rr-google-inline,
-        .rr-welcome-proof, .rr-side-title, .rr-side-link, .rr-window-side-bottom, .rr-window-key,
-        .rr-bottom-rule, .rr-steps, .rr-tour-item, .rr-tour-num, .rr-tour-panel-foot,
+        .rr-welcome-proof, .rr-steps, .rr-tour-item, .rr-tour-num, .rr-tour-panel-foot,
         .rr-demo-caption, .rr-exercise-meta, .rr-exercise-footer, .rr-plan-access, .rr-foot,
         .rr-foot a, .rr-foot button, .rr-tracks button small) { color: var(--welcome-muted); }
-    :is(.rr-logo, .rr-side-link.chosen, .rr-tour-item.active, .rr-situation strong,
+    :is(.rr-logo, .rr-tour-item.active, .rr-situation strong,
         .rr-step-track > span.is-now, .rr-survey label, .rr-tracks button > span,
         .rr-plan-features > div) { color: var(--welcome-text); }
-    :is(h1 em, .rr-overline, .rr-quiet-link, .rr-mini-category, .rr-demo-tag, .rr-free-link,
+    :is(h1 em, .rr-overline, .rr-quiet-link, .rr-demo-tag, .rr-free-link,
         .rr-advanced-trigger, .rr-sheet-heading > span, .rr-survey label strong,
         .rr-tour-item.active > span, .rr-tour-item.active svg, .rr-answer-feedback button,
         .rr-head-actions button:hover, .rr-foot a:hover, .rr-foot button:hover) { color: var(--welcome-accent); }
-    :is(.rr-signed, .rr-welcome-proof svg, .rr-window-result, .rr-plan-features svg,
+    :is(.rr-signed, .rr-welcome-proof svg, .rr-plan-features svg,
         .rr-tour-list-items svg, .rr-step-track > span.is-done,
         .rr-unlock-card-head span:last-child) { color: var(--welcome-green); }
 
@@ -112,7 +111,6 @@
       color: var(--welcome-page);
     }
     .rr-logo-mark span { color: #ac4f32; }
-    .rr-code-box { background: #151917; }
     .rr-form-divider { background: var(--welcome-line); }
     :is(.rr-answer-options button.selected, .rr-answer-feedback, .rr-error) {
       background: #3b2b25;

@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
+import SignInPreview from '@/components/SignInPreview';
 import { supabase } from '@/lib/supabase';
 import { accountHome } from '@/lib/account-roles';
+import styles from './callback.module.css';
 
 export default function AuthCallback() {
   const [failed, setFailed] = useState(!supabase);
@@ -32,8 +35,23 @@ export default function AuthCallback() {
     return () => controller.abort();
   }, []);
 
-  return <main style={{ maxWidth: 560, margin: '5rem auto', padding: '0 1.5rem' }}>
-    <h1>{failed ? 'Unable to sign in' : 'Signing you in…'}</h1>
-    {failed && <><p>Return to Prep Studio and try signing in with Google again.</p><Link href="/">Return to Prep Studio</Link></>}
-  </main>;
+  return (
+    <main className={styles.screen}>
+      <section className={styles.card} aria-labelledby="callback-title">
+        <div className={styles.brand}>
+          <span className={styles.brandMark} aria-hidden="true">p<span>.</span></span>
+          Prep Studio
+        </div>
+        <h1 id="callback-title">{failed ? 'Sign-in didn’t finish' : 'Sign in to Prep Studio'}</h1>
+        {failed ? (
+          <>
+            <p role="alert">Go back and try signing in with Google again.</p>
+            <Link className={styles.return} href="/"><ArrowLeft size={16} aria-hidden="true"/>Back to Prep Studio</Link>
+          </>
+        ) : (
+          <SignInPreview phase="returning"/>
+        )}
+      </section>
+    </main>
+  );
 }

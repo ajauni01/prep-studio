@@ -16,6 +16,7 @@ const MAX_TRANSCRIPT=24;
 /** Persistent, contextual, two-way Gemini Live call inside the IDE; also a Groq/Gemini text coach. */
 export default function LiveCodingCoach(input:Input){
  const [open,setOpen]=useState(false),[connecting,setConnecting]=useState(false),[connected,setConnected]=useState(false),[muted,setMuted]=useState(false),[sound,setSound]=useState(true),[message,setMessage]=useState(''),[typing,setTyping]=useState(false),[lines,setLines]=useState<Line[]>([]),[error,setError]=useState('');
+ const interview=!input.language;
  const ws=useRef<WebSocket|null>(null),capture=useRef<AudioContext|null>(null),playback=useRef<AudioContext|null>(null),stream=useRef<MediaStream|null>(null),processor=useRef<ScriptProcessorNode|null>(null),source=useRef<MediaStreamAudioSourceNode|null>(null),scheduled=useRef<AudioBufferSourceNode[]>([]),nextAudio=useRef(0),deadline=useRef<ReturnType<typeof setTimeout>|null>(null),lastContext=useRef(''),instruction=useRef(''),latest=useRef(input);
  const connection=useRef<AbortController|null>(null);
  const callResumeContext=useRef<string|undefined>(undefined);
@@ -112,19 +113,53 @@ export default function LiveCodingCoach(input:Input){
   try{const res=await fetch('/api/coach',{method:'POST',headers:await latest.current.authHeaders(),body:JSON.stringify({message:text,context:context(latest.current.resumeContext)})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Text coaching failed');append('coach',data.text||'No response.');}
   catch(e){setError(e instanceof Error?e.message:'Text coaching unavailable.');}finally{setTyping(false);}
  };
- return <div className={`pc-coach ${open?'is-open':''}`}>
-  <button className="pc-coach-launch" onClick={()=>setOpen(v=>!v)} aria-expanded={open}><BrainCircuit size={17}/> Ask the coach <span>{connected?'● Live voice':'Voice + text'}</span></button>
-  {open&&<section className="pc-coach-panel" aria-label="Live coding coach">
-   <header className="pc-coach-head"><div><strong>Pair-programming coach</strong><small>{connected?'Live · context follows your editor':connecting?'Connecting…':'Talk or type without leaving the editor'}</small></div><button aria-label="Close coaching panel" onClick={()=>setOpen(false)}><X size={16}/></button></header>
+ return <div className={`pc-coach ${open?'is-open':''}${interview?' pc-coach--interview':''}`}>
+  {!interview&&<button className="pc-coach-launch" onClick={()=>setOpen(v=>!v)} aria-expanded={open}><BrainCircuit size={17}/> Ask the coach <span>{connected?'● Live voice':'Voice + text'}</span></button>}
+  {(interview||open)&&<section className="pc-coach-panel" aria-label={interview?'Live interview':'Live coding coach'}>
+   <header className="pc-coach-head">
+    <div>
+     <strong>{interview?input.topic:'Pair-programming coach'}</strong>
+     <small>{connecting?'Connecting…':interview?(connected?'Interview in progress':'Your interviewer asks follow-up questions.'):(connected?'Live · context follows your editor':'Talk or type without leaving the editor')}</small>
+    </div>
+    {!interview&&<button aria-label="Close coaching panel" onClick={()=>setOpen(false)}><X size={16}/></button>}
+   </header>
    <div className="pc-coach-voice">
-    <button className="pc-coach-call" disabled={connecting} onClick={()=>connected?stop():void start()}>{connecting?<LoaderCircle className="spin" size={17}/>:connected?<StopCircle size={17}/>:<Mic size={17}/>} {connecting?'Connecting':connected?'End call':'Start live conversation'}</button>
-    <button className="pc-coach-icon" disabled={!connected} onClick={()=>setMuted(v=>!v)} aria-label={muted?'Unmute microphone':'Mute microphone'}>{muted?<MicOff size={17}/>:<Mic size={17}/>}</button>
-    <button className="pc-coach-icon" disabled={!connected} onClick={()=>setSound(v=>!v)} aria-label={sound?'Mute coach':'Unmute coach'}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+    <button className="pc-coach-call" disabled={connecting} onClick={()=>connected?stop():void start()}>
+     {connecting?<LoaderCircle className="spin" size={17} aria-hidden="true"/>:connected?<StopCircle size={17} aria-hidden="true"/>:<Mic size={17} aria-hidden="true"/>}
+     {connecting?'Connecting…':connected?(interview?'End interview':'End call'):(interview?'Start live mock':'Start live conversation')}
+    </button>
+    {(!interview||connected)&&<>
+     <button className="pc-coach-icon" disabled={!connected} onClick={()=>setMuted(v=>!v)} aria-label={muted?'Unmute microphone':'Mute microphone'}>{muted?<MicOff size={17}/>:<Mic size={17}/>}</button>
+     <button className="pc-coach-icon" disabled={!connected} onClick={()=>setSound(v=>!v)}
+      aria-label={interview?(sound?'Mute interviewer':'Unmute interviewer'):(sound?'Mute coach':'Unmute coach')}>
+      {sound?<Volume2 size={17}/>:<VolumeX size={17}/>}
+     </button>
+    </>}
    </div>
-   <div className="pc-coach-log" aria-live="polite">{lines.length?lines.map((l,i)=><div className={`pc-coach-bubble ${l.by}`} key={i}><small>{l.by==='you'?'You':l.by==='coach'?'Coach':'System'}</small><p>{l.text}</p></div>):<div className="pc-coach-empty"><AudioLines size={23}/><strong>A coach who sees what you’re working on.</strong><p>Ask “Why use Scoped here?” or “What happens when a service depends on a Singleton?” Keep writing while you speak.</p></div>}</div>
-   <form className="pc-coach-compose" onSubmit={e=>{e.preventDefault();void sendText();}}><input aria-label="Ask a coding question" placeholder="Ask why, how, or what if…" value={message} maxLength={2000} onChange={e=>setMessage(e.target.value)}/><button disabled={!message.trim()||typing} aria-label="Send question"><Send size={16}/></button></form>
+   <div className="pc-coach-log" aria-live="polite">
+    {lines.length?lines.map((l,i)=><div className={`pc-coach-bubble ${l.by}`} key={i}>
+     <small>{l.by==='you'?'You':l.by==='coach'?(interview?'Interview coach':'Coach'):'System'}</small><p>{l.text}</p>
+    </div>):<div className="pc-coach-empty">
+     <AudioLines size={23} aria-hidden="true"/>
+     {interview?<p>Start with your mic, or type a question for the coach below.</p>:<>
+      <strong>A coach who sees what you’re working on.</strong>
+      <p>Ask “Why use Scoped here?” or “What happens when a service depends on a Singleton?” Keep writing while you speak.</p>
+     </>}
+    </div>}
+   </div>
+   <form className="pc-coach-compose" onSubmit={e=>{e.preventDefault();void sendText();}}>
+    <input aria-label={interview?'Message the interview coach':'Ask a coding question'} placeholder={interview?'Type a message…':'Ask why, how, or what if…'}
+     value={message} maxLength={2000} onChange={e=>setMessage(e.target.value)}/>
+    <button disabled={!message.trim()||typing} aria-label={interview?'Send message':'Send question'}><Send size={16}/></button>
+   </form>
    {error&&<p className="pc-coach-error" role="alert">{error}</p>}
-   <p className="pc-coach-disclosure">{input.resumeContext?'Behavioral coaching uses an excerpt of your résumé. Live conversations send the excerpt and microphone audio to Google Gemini. Text questions use Groq or Gemini.':'When live coaching is on, your microphone and current editor snapshots are sent to Google Gemini. Text questions use Groq or Gemini.'} No audio is stored here. Session limit: 8 min.</p>
+   <p className="pc-coach-disclosure">
+    {interview?(input.resumeContext
+     ?'This behavioral round can use a résumé excerpt. Live voice sends audio and the excerpt to Google Gemini. Text coaching uses Groq or Gemini.'
+     :'Live voice streams microphone audio to Google Gemini. Text coaching uses Groq or Gemini.')
+     :'When live coaching is on, your microphone and current editor snapshots are sent to Google Gemini. Text questions use Groq or Gemini. No audio is stored here.'}
+    {' '}8-minute limit.
+   </p>
   </section>}
  </div>;
 }

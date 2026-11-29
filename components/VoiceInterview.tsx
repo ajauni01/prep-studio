@@ -1,17 +1,23 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {ArrowRight,BrainCircuit,CheckCircle2,Clock3,Download,Headphones,Info,Lightbulb,LoaderCircle,MessageCircleQuestion,Mic,MicOff,Play,RotateCcw,ShieldCheck,Square,Star,Volume2,VolumeX,AudioWaveform, XCircle} from 'lucide-react';
+import {ArrowRight,AudioLines,BrainCircuit,CheckCircle2,Clock3,Download,Info,Lightbulb,LoaderCircle,MessageCircleQuestion,Mic,MicOff,Square,Star,Volume2,VolumeX,XCircle} from 'lucide-react';
 import type {AskQuestion,Feedback,PrepWorkspace,Question,VoiceAttempt} from '@/lib/types';
 import {AUDIO_UPLOAD_TOO_LARGE,MAX_AUDIO_UPLOAD_BYTES} from '@/lib/audio-limits';
 import LiveCodingCoach from '@/components/LiveCodingCoach';
 
 type Mode='technical'|'behavioral'|'ask';
+type Format='answer'|'live';
 type Pending='transcribe'|'feedback'|null;
 type AskReview={score:number;verdict:string;strengths:string[];improvements:string[];betterQuestion:string;simulatedResponse:string;followUp:string};
 type SessionItem={id:string;topic:string;prompt:string;scenario?:string;question?:Question;ask?:AskQuestion};
 const MAX_SECONDS=120;
 const modeLabels:Record<Mode,string>={technical:'Technical round',behavioral:'Behavioral round',ask:'Questions for the panel'};
+const rounds=[
+ {id:'technical',label:'Technical',description:'Explain how you solve problems.',icon:BrainCircuit},
+ {id:'behavioral',label:'Behavioral',description:'Tell stories from your experience.',icon:Star},
+ {id:'ask',label:'Ask the panel',description:'Practice the questions you want to ask.',icon:MessageCircleQuestion},
+] as const;
 
 function assembleQueue(workspace:PrepWorkspace,mode:Mode):SessionItem[]{
  if(mode==='ask')return workspace.data.askInterviewer.slice(0,8).map(q=>({id:q.id,topic:q.theme,prompt:`We are wrapping up your ${workspace.profile.role} interview at ${workspace.profile.company}. What would you like to ask us about ${q.theme.toLowerCase()}?`,ask:q}));
@@ -28,12 +34,14 @@ type Props={
 };
 
 export default function VoiceInterview({active,onChange,authHeaders,resumeContext,resumeUpload}:Props){
- const [mode,setMode]=useState<Mode>('technical');
+ const [mode,setMode]=useState<Mode>(()=>rounds.find(round=>assembleQueue(active,round.id).length)?.id??'technical');
+ const [format,setFormat]=useState<Format>('answer');
  const [index,setIndex]=useState(0);
- const [transcript,setTranscript]=useState('');
+ const [drafts,setDrafts]=useState<Record<string,string>>({});
  const [feedback,setFeedback]=useState<Feedback|AskReview|null>(null);
  const [busy,setBusy]=useState<Pending>(null);
  const [recording,setRecording]=useState(false);
+ const [microphonePending,setMicrophonePending]=useState(false);
  const [seconds,setSeconds]=useState(0);
  const [error,setError]=useState('');
  const [status,setStatus]=useState('');
@@ -41,7 +49,6 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  const [reading,setReading]=useState(false);
  const [clip,setClip]=useState<string|null>(null);
  const [pace,setPace]=useState(1);
- const [autoRead,setAutoRead]=useState(false);
  const recorder=useRef<MediaRecorder|null>(null);
  const mediaStream=useRef<MediaStream|null>(null);
  const voiceScope=useRef<AbortController|null>(null);
@@ -51,6 +58,10 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  const clipUrlRef=useRef<string|null>(null);
  const queue=useMemo(()=>assembleQueue(active,mode),[active.data.questions,active.data.askInterviewer,active.profile.company,active.profile.role,mode]);
  const item=queue[index]||queue[0];
+ const draftKey=`${mode}:${item?.id??''}`;
+ const transcript=drafts[draftKey]??'';
+ const setTranscript=(text:string)=>setDrafts(previous=>({...previous,[draftKey]:text}));
+ const answerInProgress=recording||microphonePending||!!busy;
  const behavioralResume=mode==='behavioral'?resumeContext:undefined;
  const history=(active.voiceAttempts||[]).filter(a=>a.mode===mode).slice(-6).reverse();
  const supportsRecorder=typeof window!=='undefined'&&!!navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined';
@@ -89,12 +100,18 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  },[recording,stopRecorder]);
 
  const switchMode=(next:Mode)=>{
-  if(recording||busy)return;
-  stopSpeech();clearClip();setMode(next);setIndex(0);setTranscript('');setFeedback(null);setError('');setStatus('');setShowReference(false);
+  if(next===mode||answerInProgress||requestingMicrophone.current)return;
+  stopSpeech();clearClip();setMode(next);setIndex(0);setFeedback(null);setError('');setStatus('');setShowReference(false);
  };
  const move=(next:number)=>{
-  if(recording||busy||!queue.length)return;
-  stopSpeech();clearClip();setIndex(Math.max(0,Math.min(queue.length-1,next)));setTranscript('');setFeedback(null);setError('');setStatus('');setShowReference(false);
+  const target=Math.max(0,Math.min(queue.length-1,next));
+  if(answerInProgress||requestingMicrophone.current||!queue.length||index===target)return;
+  stopSpeech();clearClip();setIndex(target);setFeedback(null);setError('');setStatus('');setShowReference(false);
+ };
+ const switchFormat=(next:Format)=>{
+  if(answerInProgress||requestingMicrophone.current||next===format)return;
+  stopSpeech();
+  setFormat(next);
  };
  const speak=(text:string)=>{
   if(!speechSupported){setError('Text-to-speech is not available in this browser. You can read the prompt on screen.');return;}
@@ -120,7 +137,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
    form.append('audio',new File([blob],`recording.${ext}`,{type:mime}));
    const res=await fetch('/api/voice/transcribe',{method:'POST',headers,body:form,signal});
    const json=await res.json();signal.throwIfAborted();if(!res.ok)throw new Error(json.error||'Transcription failed.');
-   setTranscript(json.text||'');setStatus('Transcript ready. Edit anything the microphone misheard, then request feedback.');
+   setTranscript(json.text||'');setStatus('Transcript ready. Review it before asking for feedback.');
   }catch(e){if(!signal.aborted){setError(e instanceof Error?e.message:'Could not transcribe your recording. You can type the answer instead.');setStatus('');}}
   finally{if(!signal.aborted)setBusy(null);}
  };
@@ -130,7 +147,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   if(!supportsRecorder){setError('This browser cannot record microphone audio. Please use a current HTTPS browser or type your answer.');return;}
   if(!item||busy||recording||requestingMicrophone.current)return;
   requestingMicrophone.current=true;
-  stopSpeech();clearClip();setFeedback(null);setTranscript('');setSeconds(0);setError('');setStatus('');
+  stopSpeech();setMicrophonePending(true);setError('');setStatus('');
   try{
    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
    if(signal.aborted){stream.getTracks().forEach(track=>track.stop());return;}
@@ -145,15 +162,16 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
     const blob=new Blob(chunks.current,{type:next.mimeType||'audio/webm'});
     chunks.current=[];void transcribeBlob(blob,signal);
    };
-   next.start(500);startTime.current=Date.now();setRecording(true);
+   next.start(500);
+   clearClip();setFeedback(null);setSeconds(0);startTime.current=Date.now();setRecording(true);
   }catch(e){if(!signal.aborted){mediaStream.current?.getTracks().forEach(track=>track.stop());mediaStream.current=null;setError(e instanceof Error?`Microphone unavailable: ${e.message}`:'Microphone permission denied. You can type your answer instead.');}}
-  finally{requestingMicrophone.current=false;}
+  finally{requestingMicrophone.current=false;if(!signal.aborted)setMicrophonePending(false);}
  };
  const evaluate=async()=>{
   const signal=voiceScope.current?.signal;
   if(!signal||signal.aborted)return;
   if(!item||transcript.trim().length<10){setError('Record or type a meaningful response before requesting feedback.');return;}
-  setBusy('feedback');setError('');setStatus('Evaluating your reasoning and clarity…');
+  setBusy('feedback');setError('');setStatus('Reviewing your response…');
   try{
    const url=mode==='ask'?'/api/voice/ask':'/api/feedback';
    const input=mode==='ask'?
@@ -162,7 +180,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
    const res=await fetch(url,{method:'POST',headers:await authHeaders(),body:JSON.stringify(input),signal});
    const json=await res.json();signal.throwIfAborted();if(!res.ok)throw new Error(json.error||'AI evaluation failed.');
    const result=json.feedback as Feedback|AskReview;
-   setFeedback(result);setStatus('Feedback ready. You can replay your answer or practice the next question.');
+   setFeedback(result);setStatus('Feedback ready.');
    const attempt:VoiceAttempt={id:crypto.randomUUID(),mode,questionId:item.id,prompt:item.prompt,answer:transcript.trim().slice(0,10000),createdAt:new Date().toISOString(),score:result.score,feedbackSummary:result.verdict};
    onChange(w=>({...w,voiceAttempts:[...(w.voiceAttempts||[]),attempt].slice(-200),completed:{...w.completed,[`voice:${mode}:${item.id}`]:true}}));
   }catch(e){if(!signal.aborted){setStatus('');setError(e instanceof Error?e.message:'AI coaching failed.');}}
@@ -174,50 +192,148 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  };
  const questionSpeech=item?[item.scenario,item.prompt].filter(Boolean).join(' '):'';
  return <div className="voice-studio">
-  <section className="voice-hero"><div className="section-kicker">SPOKEN MOCK INTERVIEW</div><h2>Interview out loud.<br/><span>Improve with every answer.</span></h2><p>Hear the interviewer, speak into your microphone, review an editable transcript, and get targeted AI coaching. Choose your round to begin.</p><div className="voice-stats"><span><Headphones size={16}/> Spoken prompts</span><span><Mic size={16}/> Recorded answers</span><span><BrainCircuit size={16}/> Post-answer coaching</span></div></section>
+  <section className="panel voice-chooser" aria-labelledby="voice-round-heading">
+   <h2 id="voice-round-heading">Choose a round</h2>
+   <div className="voice-options" role="group" aria-label="Interview round">
+    {rounds.map(({id,label,description,icon:Icon})=><button
+     key={id} type="button" className="voice-option" aria-label={label} aria-describedby={`voice-round-${id}-description`}
+     aria-pressed={mode===id} disabled={answerInProgress} onClick={()=>switchMode(id)}
+    >
+     <Icon size={19} aria-hidden="true"/>
+     <span><strong>{label}</strong><small id={`voice-round-${id}-description`}>{description}</small></span>
+    </button>)}
+   </div>
+  </section>
+  {item&&<section className="panel voice-chooser" aria-labelledby="voice-format-heading">
+   <h2 id="voice-format-heading">Choose how to practice</h2>
+   <div className="voice-options voice-formats" role="group" aria-label="Practice format">
+    <button type="button" className="voice-option" aria-label="Practice one answer" aria-describedby="voice-format-answer-description"
+     aria-pressed={format==='answer'} disabled={answerInProgress} onClick={()=>switchFormat('answer')}>
+     <Mic size={19} aria-hidden="true"/><span><strong>Practice one answer</strong><small id="voice-format-answer-description">Record or type a response and get feedback.</small></span>
+    </button>
+    <button type="button" className="voice-option" aria-label="Live mock" aria-describedby="voice-format-live-description"
+     aria-pressed={format==='live'} disabled={answerInProgress} onClick={()=>switchFormat('live')}>
+     <AudioLines size={19} aria-hidden="true"/><span><strong>Live mock</strong><small id="voice-format-live-description">Talk with an interviewer who asks follow-ups.</small></span>
+    </button>
+   </div>
+  </section>}
   {resumeUpload}
-  <div className="pc-live-interview">
-   <div><strong>Live interviewer conversation</strong><p>Speak naturally, interrupt, ask follow-ups, or switch to text. Unlike recorded mock answers, this stays open as a two-way conversation.</p></div>
-   {item&&<LiveCodingCoach
-    key={behavioralResume?`behavioral:${active.id}`:'general'}
+  {!item?<section className="panel voice-empty">
+   <h3>No questions in this round</h3>
+   <p>Choose another round or open the question bank.</p>
+  </section>:format==='live'?<div role="group" aria-label="Live interviewer conversation">
+   <LiveCodingCoach
+    key={`${active.id}:${mode}`}
     company={active.profile.company} role={active.profile.role} topic={modeLabels[mode]} language=""
     scenario={item.scenario||item.prompt}
     goal={mode==='ask'?`You are the candidate: ask the interview panel questions about ${item.topic}, with thoughtful follow-ups.`:item.prompt}
     code="" authHeaders={authHeaders} resumeContext={behavioralResume}
-   />}
-  </div>
-  <div className="voice-modes" role="tablist" aria-label="Interview round">
-   {(['technical','behavioral','ask'] as const).map(m=><button key={m} role="tab" aria-selected={mode===m} className={mode===m?'selected':''} disabled={recording||!!busy} onClick={()=>switchMode(m)}>{m==='technical'?<BrainCircuit size={18}/>:m==='behavioral'?<Star size={18}/>:<MessageCircleQuestion size={18}/>}<span>{modeLabels[m]}</span></button>)}
-  </div>
-  {!item?<div className="panel voice-empty"><Info size={28}/><h3>No {modeLabels[mode].toLowerCase()} prompts yet</h3><p>Generate a company workspace containing this question category. You can still use the written question bank.</p></div>:<div className="voice-layout">
+   />
+  </div>:<div className="voice-layout">
    <div className="voice-primary">
-    <section className="panel voice-question"><div className="voice-question-head"><span className="section-kicker">ROUND {index+1} / {queue.length} · {item.topic}</span><span className="voice-round-count">{index+1} of {queue.length}</span></div>
-     {mode!=='ask'&&item.scenario&&<p className="voice-context"><strong>Real-world scenario</strong> {item.scenario}</p>}
+    <section className="panel voice-question">
+     <div className="voice-question-head">
+      <span>{item.topic}</span>
+      <span>Question {index+1} of {queue.length}</span>
+     </div>
      <h3>{item.prompt}</h3>
-     <div className="voice-read-controls"><button className="secondary-btn" onClick={()=>reading?stopSpeech():speak(questionSpeech)} disabled={!speechSupported}>{reading?<><VolumeX size={16}/> Stop reading</>:<><Volume2 size={16}/> Read question aloud</>}</button><label>Voice pace <select value={pace} onChange={e=>setPace(Number(e.target.value))}><option value={0.85}>Calm</option><option value={1}>Natural</option><option value={1.15}>Brisk</option></select></label></div>
-     {mode==='ask'&&item.ask&&<div className="voice-reference"><button onClick={()=>setShowReference(v=>!v)} className="text-action"><Lightbulb size={15}/> {showReference?'Hide inspiration':'See an example question'}</button>{showReference&&<p><strong>Example:</strong> {item.ask.question}<br/><strong>Why it matters:</strong> {item.ask.why}</p>}</div>}
+     {mode!=='ask'&&item.scenario&&<p className="voice-context">{item.scenario}</p>}
+     <div className="voice-controls">
+      <button type="button" className="secondary-btn" onClick={()=>reading?stopSpeech():speak(questionSpeech)} disabled={!speechSupported||answerInProgress}>
+       {reading?<><VolumeX size={16} aria-hidden="true"/> Stop reading</>:<><Volume2 size={16} aria-hidden="true"/> Read aloud</>}
+      </button>
+      {speechSupported&&<label>Reading speed <select value={pace} onChange={e=>setPace(Number(e.target.value))}>
+       <option value={0.85}>Slow</option><option value={1}>Normal</option><option value={1.15}>Fast</option>
+      </select></label>}
+     </div>
+     {mode==='ask'&&item.ask&&<div className="voice-reference">
+      <button type="button" onClick={()=>setShowReference(v=>!v)} className="text-action" aria-expanded={showReference}>
+       <Lightbulb size={15} aria-hidden="true"/> {showReference?'Hide example':'See an example'}
+      </button>
+      {showReference&&<p><strong>{item.ask.question}</strong><br/>{item.ask.why}</p>}
+     </div>}
     </section>
-    <section className="panel voice-recorder"><div className="voice-recorder-top"><div><div className="section-kicker">YOUR TURN</div><h3>Speak your answer</h3><p>Record up to two minutes, or type an answer below.</p></div><span className={`voice-indicator ${recording?'is-recording':''}`}><AudioWaveform size={24}/></span></div>
-     <div className="voice-actions"><button className={`voice-record-button ${recording?'recording':''}`} disabled={!!busy||!supportsRecorder} onClick={recording?stopRecorder:startRecording}>{recording?<><Square size={19} fill="currentColor"/> Stop recording</>:<><Mic size={19}/> Start recording</>}</button><span className={`voice-record-clock ${recording?'active':''}`}><Clock3 size={16}/>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')} / 02:00</span></div>
-     {recording&&<p className="voice-live"><span/> Recording microphone audio. Click Stop when you finish speaking.</p>}
-     {!supportsRecorder&&<p className="voice-warning"><MicOff size={15}/> Microphone recording requires browser support and HTTPS (or localhost). You can still type and get feedback.</p>}
-     {clip&&<div className="voice-audio-replay"><span>Play back your recording</span><audio controls src={clip} preload="metadata" aria-label="Review your recorded answer"/></div>}
-     {busy==='transcribe'&&<div className="voice-processing"><LoaderCircle className="spin" size={17}/> Transcribing your audio…</div>}
-     <label className="voice-transcript-label" htmlFor="voice-transcript">Editable answer transcript</label>
-     <textarea id="voice-transcript" value={transcript} onChange={e=>{setTranscript(e.target.value);setFeedback(null);}} rows={7} maxLength={10000} disabled={recording||busy==='transcribe'} placeholder={mode==='ask'?'Ask the hiring panel a meaningful question about the role, product, team, or engineering practices…':'Explain your approach, technical trade-offs, outcomes, and what you learned. A specific example is better than a memorized definition…'}/>
-     <div className="voice-editor-footer"><small>{transcript.trim()?transcript.trim().split(/\s+/).length:0} words · Microphone audio is not saved to your account.</small><div><button className="secondary-btn" disabled={!transcript.trim()||!!busy} onClick={saveTranscript}><Download size={16}/> Export</button><button className="primary-btn" disabled={!!busy||recording||transcript.trim().length<10} onClick={evaluate}>{busy==='feedback'?<><LoaderCircle size={16} className="spin"/> Reviewing</>:<><BrainCircuit size={16}/> Get interview feedback</>}</button></div></div>
-     {error&&<p className="voice-error" role="alert"><XCircle size={16}/>{error}</p>}
-     {status&&!error&&<p className="voice-status" role="status"><CheckCircle2 size={16}/>{status}</p>}
+    <section className="panel voice-recorder">
+     <h3>{mode==='ask'?'Practice your question':'Practice your answer'}</h3>
+     <p>Record up to two minutes or type below.</p>
+     <div className="voice-controls">
+      <button type="button" className={recording?'secondary-btn':'primary-btn'} disabled={!!busy||microphonePending||!supportsRecorder} onClick={recording?stopRecorder:startRecording}>
+       {recording?<><Square size={16} aria-hidden="true"/> Stop recording</>:<><Mic size={16} aria-hidden="true"/> Record</>}
+      </button>
+      {recording&&<span className="voice-record-clock"><Clock3 size={15} aria-hidden="true"/>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')} / 02:00</span>}
+     </div>
+     {microphonePending&&<p className="voice-message" role="status">Allow microphone access to record.</p>}
+     {recording&&<p className="voice-message" role="status">Recording now.</p>}
+     {!supportsRecorder&&<p className="voice-message"><MicOff size={15} aria-hidden="true"/> Microphone recording is unavailable in this browser. You can type below.</p>}
+     {clip&&<div className="voice-audio-replay"><audio controls src={clip} preload="metadata" aria-label="Play your recording"/></div>}
+     <label className="voice-transcript-label" htmlFor="voice-transcript">{mode==='ask'?'Your question':'Your answer'}</label>
+     <textarea id="voice-transcript" value={transcript} onChange={e=>{setTranscript(e.target.value);setFeedback(null);}} rows={6} maxLength={10000}
+      disabled={answerInProgress}
+      placeholder={mode==='ask'?'Type your question or edit your transcript…':'Type your answer or edit your transcript…'}/>
+     <div className="voice-editor-footer">
+      <small>Audio is sent for transcription when you stop recording.</small>
+      <div className="voice-controls">
+       <button type="button" className="secondary-btn" disabled={!transcript.trim()||answerInProgress} onClick={saveTranscript}>
+        <Download size={16} aria-hidden="true"/> Save transcript
+       </button>
+       <button type="button" className="primary-btn" disabled={answerInProgress||transcript.trim().length<10} onClick={evaluate}>
+        {busy==='feedback'?<><LoaderCircle size={16} className="spin" aria-hidden="true"/> Reviewing…</>:<><BrainCircuit size={16} aria-hidden="true"/> Get feedback</>}
+       </button>
+      </div>
+     </div>
+     {error&&<p className="voice-message voice-error" role="alert"><XCircle size={16} aria-hidden="true"/>{error}</p>}
+     <p className="voice-message voice-status" role="status">{!error&&status}</p>
     </section>
-    {feedback&&<section className="panel voice-feedback"><div className="voice-feedback-head"><div className="section-kicker">AI COACHING REPORT</div><strong>{feedback.score}<small>/100</small></strong></div><h3>{feedback.verdict}</h3><div className="voice-feedback-columns"><div><h4>What worked</h4><ul>{feedback.strengths.map((s,i)=><li key={i}>{s}</li>)}</ul></div><div><h4>Improve next time</h4><ul>{feedback.improvements.map((s,i)=><li key={i}>{s}</li>)}</ul></div></div>
-     {mode==='ask'?'betterQuestion'in feedback&&<><div className="voice-model"><strong>More effective question</strong><p>{feedback.betterQuestion}</p></div><div className="voice-model"><strong>Example interviewer response — hypothetical</strong><p>{feedback.simulatedResponse}</p><button className="text-action" onClick={()=>speak(feedback.simulatedResponse)}><Volume2 size={15}/> Hear the illustrative reply</button></div><p className="voice-followup"><strong>Useful follow-up:</strong> {feedback.followUp}</p></>: 'betterAnswer'in feedback&&<><div className="voice-model"><strong>Stronger model response</strong><p>{feedback.betterAnswer}</p><button className="text-action" onClick={()=>speak(feedback.betterAnswer)}><Volume2 size={15}/> Hear the sample response</button></div><p className="voice-followup"><strong>Next interviewer follow-up:</strong> {feedback.nextChallenge}</p></>}
-     <p className="voice-caution"><Info size={14}/> AI scoring is a practice estimate, not a real employer's assessment. Interviewer replies are illustrative, not verified company statements.</p>
+    {feedback&&<section className="panel voice-feedback">
+     <div className="voice-feedback-head"><h3>Feedback</h3><strong>{feedback.score}<small>/100</small></strong></div>
+     <p>{feedback.verdict}</p>
+     <div className="voice-feedback-columns">
+      <div><h4>What worked</h4><ul>{feedback.strengths.map((s,i)=><li key={i}>{s}</li>)}</ul></div>
+      <div><h4>What to improve</h4><ul>{feedback.improvements.map((s,i)=><li key={i}>{s}</li>)}</ul></div>
+     </div>
+     {mode==='ask'?'betterQuestion'in feedback&&<>
+      <div className="voice-model"><strong>Stronger question</strong><p>{feedback.betterQuestion}</p></div>
+      <div className="voice-model">
+       <strong>Simulated reply</strong><p>{feedback.simulatedResponse}</p>
+       <button type="button" className="text-action" onClick={()=>speak(feedback.simulatedResponse)} disabled={!speechSupported||answerInProgress}>
+        <Volume2 size={15} aria-hidden="true"/> Hear the reply
+       </button>
+      </div>
+      <p><strong>Try this follow-up</strong> {feedback.followUp}</p>
+     </>:'betterAnswer'in feedback&&<>
+      <div className="voice-model">
+       <strong>Stronger answer</strong><p>{feedback.betterAnswer}</p>
+       <button type="button" className="text-action" onClick={()=>speak(feedback.betterAnswer)} disabled={!speechSupported||answerInProgress}>
+        <Volume2 size={15} aria-hidden="true"/> Hear the answer
+       </button>
+      </div>
+      <p><strong>Practice next</strong> {feedback.nextChallenge}</p>
+     </>}
+     <p className="voice-message"><Info size={14} aria-hidden="true"/> AI feedback is for practice.</p>
     </section>}
-    <div className="voice-bottom-nav"><button className="secondary-btn" disabled={index===0||!!busy||recording} onClick={()=>move(index-1)}>Previous</button><button className="primary-btn" disabled={index===queue.length-1||!!busy||recording} onClick={()=>{move(index+1);}}>{index===queue.length-1?'Round complete':'Next question'} <ArrowRight size={16}/></button></div>
+    <div className="voice-controls voice-bottom-nav">
+     <button type="button" className="secondary-btn" disabled={index===0||answerInProgress} onClick={()=>move(index-1)}>Previous</button>
+     {index<queue.length-1&&<button type="button" className="primary-btn" disabled={answerInProgress} onClick={()=>move(index+1)}>
+      Next question <ArrowRight size={16} aria-hidden="true"/>
+     </button>}
+    </div>
    </div>
-   <aside className="voice-aside"><section className="panel voice-side-panel"><div className="section-kicker">SESSION PROGRESS</div><h3>{modeLabels[mode]}</h3><p>Select a question, and practice it as many times as you need.</p><div className="voice-queue">{queue.map((q,i)=>{const done=(active.voiceAttempts||[]).some(x=>x.mode===mode&&x.questionId===q.id);return <button key={q.id} className={i===index?'selected':''} disabled={!!busy||recording} onClick={()=>move(i)}><span>{done?<CheckCircle2 size={16}/>:String(i+1).padStart(2,'0')}</span><div><strong>{q.topic}</strong><small>{q.prompt}</small></div></button>;})}</div></section>
-    <section className="panel voice-side-panel"><div className="section-kicker">PRACTICE SETTINGS</div><div className="voice-setting"><span>Prompt reading speed</span><select value={pace} onChange={e=>setPace(Number(e.target.value))}><option value={0.85}>0.85×</option><option value={1}>1.0×</option><option value={1.15}>1.15×</option></select></div><label className="voice-setting"><span>Read prompts automatically</span><input type="checkbox" checked={autoRead} onChange={e=>setAutoRead(e.target.checked)} /></label><p className="voice-side-note"><ShieldCheck size={16}/> Browser speech synthesis reads questions aloud. Recorded audio is uploaded for transcription only after you stop recording; it isn't stored in your workspace.</p></section>
-    {history.length>0&&<section className="panel voice-side-panel"><div className="section-kicker">RECENT RESPONSES</div><div className="voice-history">{history.map(a=><div key={a.id}><span>{new Date(a.createdAt).toLocaleDateString()}</span><strong>{a.score??'—'}/100</strong><small>{a.prompt}</small></div>)}</div></section>}
+   <aside className="voice-aside">
+    <section className="panel voice-side-panel">
+     <h3>Questions in this round</h3>
+     <div className="voice-queue">{queue.map((q,i)=>{
+      const done=(active.voiceAttempts||[]).some(x=>x.mode===mode&&x.questionId===q.id);
+      return <button type="button" key={q.id} aria-current={i===index?'step':undefined} disabled={answerInProgress} onClick={()=>move(i)}>
+       <span>{done?<CheckCircle2 size={16} aria-label="Practiced"/>:i+1}</span><strong>{q.prompt}</strong>
+      </button>;
+     })}</div>
+    </section>
+    {history.length>0&&<section className="panel voice-side-panel">
+     <h3>Recent practice</h3>
+     <ul className="voice-history">{history.map(a=><li key={a.id}>
+      <span>{new Date(a.createdAt).toLocaleDateString()}</span><strong>{a.score??'—'}/100</strong><small>{a.prompt}</small>
+     </li>)}</ul>
+    </section>}
    </aside>
   </div>}
  </div>;

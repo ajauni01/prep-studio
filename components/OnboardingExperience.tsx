@@ -1,148 +1,396 @@
 "use client";
 
-import {useEffect, useLayoutEffect, useState} from "react";
-import {ArrowLeft,ArrowRight,AudioLines,BookOpen,BriefcaseBusiness,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Code2,MessageCircleQuestion,Mic,Moon,ShieldCheck,Sun,Terminal,X} from "lucide-react";
-import type {PrepPreferences, Profile} from "@/lib/types";
-import {initialProfile,STACK_SUGGESTIONS} from "@/lib/types";
-import {ROLE_FAMILIES,inferRoleFamily,roleFamilyDetails} from "@/lib/role-families";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Clock3, Code2, FileText, ListChecks, MessageCircleQuestion, Mic, Moon, Sun, X } from "lucide-react";
+import type { PrepPreferences, Profile } from "@/lib/types";
+import { initialProfile, STACK_SUGGESTIONS } from "@/lib/types";
+import { ROLE_FAMILIES, inferRoleFamily, isRoleFamily, roleFamilyDetails } from "@/lib/role-families";
+import HeroWorkflowPreview from "./HeroWorkflowPreview";
 import RolePractice from "./RolePractice";
 
-type Stage="welcome"|"tour"|"exercise"|"survey"|"review";
+type Stage = "welcome" | "tour" | "exercise" | "survey" | "review";
 type Theme = "light" | "dark";
+type Props = {
+  accountKey: string;
+  signal: AbortSignal;
+  signedIn: boolean;
+  email?: string;
+  authReady: boolean;
+  onSignIn: () => void;
+  onExploreDemo: () => void;
+  onPrepare: (profile: Profile, mode: "free" | "research") => void;
+  onLater: () => void;
+  landingDetails?: ReactNode;
+};
+
 const THEME_KEY = "prep-studio:theme";
-const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
+const DEFAULT_PREFS: PrepPreferences = { technical: true, behavioral: true, spokenMock: true, panelQuestions: true };
+const STAGES: Stage[] = ["welcome", "tour", "exercise", "survey", "review"];
+const STEPS = [
+  { title: "Try", description: "Answer a free question for your role.", icon: MessageCircleQuestion },
+  { title: "Plan", description: "Add a company and job title to find what to study.", icon: FileText },
+  { title: "Practice", description: "Rehearse out loud and get feedback you can use.", icon: Mic },
+];
+const TOUR = [
+  { title: "Find what to study", description: "Use public company sources and the job posting to focus your plan.", example: "Read the company’s engineering blog. Review release and rollback strategies." },
+  { title: "Practice a realistic question", description: "Work through a scenario you might discuss on the job.", example: "Two buyers try to check out with the last item in stock. How would you prevent overselling?" },
+  { title: "Rehearse and improve", description: "Say your answer out loud, then use feedback to improve it.", example: "You explained the rollout clearly. Add a number to show how much it reduced failures." },
+];
+const ANSWERS = [
+  { label: "Disable the purchase button after the first click", feedback: "This stops a double-click on one device. Two different buyers could still place an order at the same time." },
+  { label: "Reserve the item with an atomic database operation", feedback: "Update the stock only if an item is still available, then check whether the update succeeded. Handle retries so buyers aren’t charged twice." },
+  { label: "Refresh inventory every few seconds", feedback: "Buyers see fresher data, but two orders can still arrive between refreshes." },
+];
+const TRACKS: { id: keyof PrepPreferences; name: string; icon: typeof Code2 }[] = [
+  { id: "technical", name: "Role questions", icon: Code2 },
+  { id: "behavioral", name: "Behavioral questions", icon: BookOpen },
+  { id: "spokenMock", name: "Spoken mock interviews", icon: Mic },
+  { id: "panelQuestions", name: "Questions for the interviewer", icon: MessageCircleQuestion },
+];
 
 function savedTheme(): Theme | null {
- try {
-  const value = window.localStorage.getItem(THEME_KEY);
-  if (value === "light" || value === "dark") return value;
- } catch { /* Browser storage may be unavailable. */ }
- return null;
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    if (value === "light" || value === "dark") return value;
+  } catch {
+    // The theme can still follow the browser preference.
+  }
+  return null;
 }
 
-type Props={
-  accountKey:string;signal:AbortSignal;signedIn:boolean;email?:string;authReady:boolean;
-  onSignIn:()=>void;onExploreDemo:()=>void;onPrepare:(profile:Profile)=>void;onLater:()=>void;
-};
-const STAGES:Stage[]=["welcome","tour","exercise","survey","review"];
-const STEP_NAMES:Record<Stage,string>={welcome:"Welcome",tour:"How it works",exercise:"Practice",survey:"Personalize",review:"Review"};
-const DEFAULT_PREFS:PrepPreferences={technical:true,behavioral:true,spokenMock:true,panelQuestions:true};
-const TOUR=[
- {number:"01",label:"Research",title:"Understand the team before you meet them.",description:"We look for relevant public information about the company, the role and the technologies you might discuss. Every factual claim should have a source.",detail:"Company research",steps:["Public company overview","Engineering and product context","Cited sources & known unknowns"]},
- {number:"02",label:"Practice",title:"Work on problems that feel like real work.",description:"Instead of memorizing a definition, explain how you would debug an incident, design an API or write a safer SQL query.",detail:"Practice workspace",steps:["Real-world scenarios","Coding and SQL exercises","AI review with next steps"]},
- {number:"03",label:"Rehearse",title:"Get comfortable in the conversation.",description:"Speak your technical and behavioral answers, receive feedback, and prepare questions worth asking the people interviewing you.",detail:"Mock interview",steps:["Technical and behavioral rounds","Audio answer rehearsal","Questions for your interviewers"]}
-];
-const ANSWERS=[
- {label:"Disable the purchase button after the first click",feedback:"This helps prevent double-clicks on one device, but two different users can still submit at the same time."},
- {label:"Reserve the item with an atomic database operation",feedback:"Exactly. Make the update conditional on availability, then check how many rows were changed. Add idempotency to protect against retries and duplicate charges."},
- {label:"Refresh inventory every few seconds",feedback:"Frequent refreshes help users see current stock, but they don't make simultaneous database writes safe."}
-];
-const TRACKS:{id:keyof PrepPreferences;name:string;sub:string;icon:typeof Code2}[]=[
- {id:"technical",name:"Role knowledge & practical skills",sub:"Tools, workflows and troubleshooting",icon:Code2},
- {id:"behavioral",name:"Behavioral",sub:"Stories, collaboration and judgment",icon:BookOpen},
- {id:"spokenMock",name:"Spoken interview",sub:"Answer out loud and get feedback",icon:Mic},
- {id:"panelQuestions",name:"Questions to ask",sub:"Prepare for the two-way conversation",icon:MessageCircleQuestion}
-];
+export default function OnboardingExperience({ accountKey, signal, signedIn, email, authReady, onSignIn, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
+  const [stage, setStage] = useState<Stage>("welcome");
+  const [history, setHistory] = useState<Stage[]>([]);
+  const [preference, setPreference] = useState<Theme | null>(null);
+  const [systemDark, setSystemDark] = useState(false);
+  const [tour, setTour] = useState(0);
+  const [answer, setAnswer] = useState<number | null>(null);
+  const [profile, setProfile] = useState<Profile>({ ...initialProfile, roleFamily: undefined, preferences: { ...DEFAULT_PREFS } });
+  const [stackEntry, setStackEntry] = useState("");
+  const [validation, setValidation] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const destination = useRef<string | null>(null);
+  const main = useRef<HTMLElement>(null);
+  const dark = preference === null ? systemDark : preference === "dark";
+  const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
+  const enabledTracks = TRACKS.filter(track => profile.preferences?.[track.id] ?? true);
 
-export default function OnboardingExperience({accountKey,signal,signedIn,email,authReady,onSignIn,onExploreDemo,onPrepare,onLater}:Props){
- const [stage,setStage]=useState<Stage>("welcome");
- const [preference, setPreference] = useState<Theme | null>(null);
- const [systemDark, setSystemDark] = useState(false);
- const dark = preference === null ? systemDark : preference === "dark";
- const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
- useLayoutEffect(() => {
-  const media = window.matchMedia(DARK_MODE_QUERY);
-  const syncSystem = () => setSystemDark(media.matches);
-  const syncPreference = (event: StorageEvent) => {
-   if (event.key === THEME_KEY || event.key === null) setPreference(savedTheme());
-  };
-  setPreference(savedTheme());
-  syncSystem();
-  media.addEventListener("change", syncSystem);
-  window.addEventListener("storage", syncPreference);
-  return () => {
-   media.removeEventListener("change", syncSystem);
-   window.removeEventListener("storage", syncPreference);
-  };
- }, []);
- function toggleTheme() {
-  const next = dark ? "light" : "dark";
-  setPreference(next);
-  try { window.localStorage.setItem(THEME_KEY, next); } catch { /* The current view still uses the selection. */ }
- }
- const [tour,setTour]=useState(0);
- const [answer,setAnswer]=useState<number|null>(null);
- const [profile,setProfile]=useState<Profile>({...initialProfile,preferences:{...DEFAULT_PREFS}});
- const [stackEntry,setStackEntry]=useState("");
- const [advanced,setAdvanced]=useState(false);
- const [validation,setValidation]=useState("");
- const [loaded,setLoaded]=useState(false);
- useEffect(()=>{
-  try{
-   const stored=localStorage.getItem(`roleready:onboarding-stage:${accountKey}`);
-   if(stored==="unlock")setStage("review");
-   else if(stored&&STAGES.includes(stored as Stage))setStage(stored as Stage);
-   const saved=localStorage.getItem(`roleready:onboarding-profile:${accountKey}`);
-   if(saved){const parsed=JSON.parse(saved);if(parsed&&typeof parsed.company==="string")setProfile({...initialProfile,...parsed,preferences:{...DEFAULT_PREFS,...parsed.preferences}});}
-  }catch{}
-  setLoaded(true);
- },[accountKey]);
- useEffect(()=>{
-  if(!loaded||signal.aborted)return;
-  try{
-   localStorage.setItem(`roleready:onboarding-stage:${accountKey}`,stage);
-   localStorage.setItem(`roleready:onboarding-profile:${accountKey}`,JSON.stringify(profile));
-  }catch{/* Setup still works when browser storage is unavailable. */}
- },[accountKey,loaded,stage,profile,signal]);
- const step=(next:Stage)=>{setValidation("");setStage(next);window.scrollTo({top:0,behavior:"smooth"});};
- const addTech=(raw:string)=>{const value=raw.trim().replace(/,$/,"");if(value)setProfile(p=>({...p,stack:[...new Set([...p.stack,value])].slice(0,18)}));setStackEntry("");};
- const toggle=(key:keyof PrepPreferences)=>setProfile(p=>({...p,preferences:{...DEFAULT_PREFS,...p.preferences,[key]:!(p.preferences?.[key]??true)}}));
- const finalize=()=>{
-  if(!profile.company.trim()||!profile.role.trim()){setValidation("Enter a company and job title to continue.");return;}
-  if(!Object.values({...DEFAULT_PREFS,...profile.preferences}).some(Boolean)){setValidation("Select at least one practice mode.");return;}
-  step("review");
- };
- const currentIndex=STAGES.indexOf(stage);
- const enabledTracks=TRACKS.filter(t=>profile.preferences?.[t.id]??true);
- return <div className="rr-onboarding" data-theme={dark ? "dark" : "light"}>
-   <header className="rr-head">
-    <button className="rr-logo" onClick={()=>step("welcome")} aria-label="Prep Studio home"><span className="rr-logo-mark">p<span>.</span></span><span>prep</span><small>studio</small></button>
-    <nav className="rr-head-actions" aria-label="Welcome navigation">
-      <button onClick={()=>step("tour")}>How it works</button>
-      <button onClick={()=>step("exercise")}>Free practice</button>
-      <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={toggleTheme}>
-       {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
-      </button>
-      {signedIn?<span className="rr-signed"><CheckCircle2 size={15}/><span>{email?.split("@")[0]||"Signed in"}</span></span>:<button className="rr-signin" onClick={onSignIn}>{authReady?"Sign in":"Sign-in setup"}<ArrowRight size={14}/></button>}
-    </nav>
-   </header>
-   {stage!=="welcome"&&<div className="rr-steps" aria-label="Setup progress"><button className="rr-back-link" onClick={()=>step(stage==="tour"?"welcome":stage==="exercise"?"tour":stage==="survey"?"exercise":"survey")}><ArrowLeft size={15}/> Back</button><div className="rr-step-track">{["Discover","Try","Personalize","Review"].map((name,i)=><span key={name} className={i===currentIndex-1?"is-now":i<currentIndex-1?"is-done":""}><i/>{name}</span>)}</div><small>{STEP_NAMES[stage]}</small></div>}
-   <main className="rr-main">
-    {stage==="welcome"&&<><section className="rr-welcome">
-      <div className="rr-welcome-copy"><div className="rr-overline"><span className="rr-overline-stroke"/> INTERVIEW PREPARATION, MADE YOURS</div><h1>Build an interview plan <em>that is actually yours.</em></h1><p>No one-size-fits-all question lists. Research your company, choose what to master, build your own mock rounds, and talk to a coach while you practice.</p>
-       <div className="rr-cta-line"><a className="rr-btn rr-btn-primary" href="#free-practice">Try a question for your role <ArrowRight size={18}/></a><button className="rr-btn rr-btn-outline" onClick={()=>step("tour")}>Take a quick tour</button></div>
-       <div className="rr-welcome-proof"><Check size={15}/> Practice without signing in.</div>
-       {!signedIn&&<button className="rr-google-inline" onClick={onSignIn}>{authReady?"Or sign in to your account":"Account login available after setup"}<ArrowRight size={14}/></button>}
-      </div>
-      <div className="rr-window" aria-label="Preview of the real interview practice workspace">
-       <div className="rr-window-bar"><span className="rr-window-dots"><i/><i/><i/></span><span>INTERVIEW / PRACTICE</span><span className="rr-window-key">⌘ K</span></div>
-       <div className="rr-window-content"><aside className="rr-window-side"><div className="rr-side-title">Practice space</div><div className="rr-side-link chosen"><Terminal size={14}/> Scenario</div><div className="rr-side-link"><BookOpen size={14}/> Question bank</div><div className="rr-side-link"><Mic size={14}/> Mock interview</div><div className="rr-window-side-bottom"><span className="rr-orange-dot"/> Sample workspace</div></aside><div className="rr-window-main"><span className="rr-mini-category">SYSTEM DESIGN · BACKEND</span><h3>Two buyers. One item.</h3><p>How would you prevent an inventory race condition?</p><div className="rr-code-box"><div><span>1</span> BEGIN TRANSACTION;</div><div><span>2</span> UPDATE inventory</div><div><span>3</span> SET reserved = <b>true</b></div><div><span>4</span> WHERE item_id = <b>?</b></div><div><span>5</span> AND reserved = <b>false</b>;</div></div><div className="rr-window-result"><CheckCircle2 size={15}/> Explain the trade-off, not just the syntax.</div></div></div>
-      </div>
-      <div className="rr-bottom-rule"><span>RESEARCH</span><i>→</i><span>PRACTICE</span><i>→</i><span>REHEARSE</span></div>
-    </section>
-    <RolePractice onStart={(roleFamily)=>{setProfile((previous)=>({...previous,roleFamily}));step("survey");}}/>
-    </>}
-    {stage==="tour"&&<section className="rr-tour"><div className="rr-page-title"><div className="rr-overline">THE WORKFLOW</div><h1>Everything in one place.<br/><em>Nothing in your way.</em></h1><p>Research a real company, build your own question sets, and practice with live guidance for nearly any career field.</p></div><div className="rr-tour-grid"><div className="rr-tour-list">{TOUR.map((t,i)=><button key={t.number} className={`rr-tour-item ${i===tour?"active":""}`} onClick={()=>setTour(i)} aria-pressed={i===tour}><span>{t.number}</span><div><strong>{t.label}</strong><small>{i===0?"Know the team":i===1?"Solve real problems":"Speak with confidence"}</small></div><ChevronRight size={18}/></button>)}<div className="rr-tour-explainer"><div className="rr-overline">{TOUR[tour].number} / {TOUR[tour].label}</div><h2>{TOUR[tour].title}</h2><p>{TOUR[tour].description}</p></div><div className="rr-actions"><button className="rr-btn rr-btn-primary" onClick={()=>tour<2?setTour(tour+1):step("exercise")}>{tour<2?"Next step":"Try it yourself"}<ArrowRight size={16}/></button><button className="rr-btn rr-btn-text" onClick={()=>step("exercise")}>Skip tour</button></div></div><div className="rr-tour-panel"><div className="rr-tour-panel-top"><span>{TOUR[tour].detail}</span><span>EXAMPLE VIEW</span></div><div className="rr-tour-panel-main"><span className="rr-demo-tag">{tour===0?"RESEARCH BRIEF":tour===1?"ENGINEERING TICKET":"PRACTICE SESSION"}</span><h3>{tour===0?"Your company, in context.":tour===1?"A production issue, not a flashcard.":"Ready when you are."}</h3><div className="rr-tour-list-items">{TOUR[tour].steps.map((s,j)=><div key={s}><span className="rr-tour-num">0{j+1}</span>{s}<Check size={16}/></div>)}</div></div><div className="rr-tour-panel-foot">Specific to your company and role <span>↗</span></div></div></div></section>}
-    {stage==="exercise"&&<section className="rr-exercise"><div className="rr-exercise-intro"><div className="rr-overline">FREE PRACTICE / 01</div><h1>Let's try one.</h1><p>Here's the kind of production situation an engineer might have to reason through. Choose what you'd do first. You'll get an explanation either way.</p><div className="rr-demo-caption"><Clock3 size={16}/> About 1 minute <span>·</span> No signup needed</div><button className="rr-quiet-link" onClick={()=>step("survey")}>Skip to personalization <ArrowRight size={14}/></button></div><div className="rr-exercise-card"><div className="rr-exercise-meta"><span>BACKEND / SQL</span><span>01 OF 01</span></div><div className="rr-situation"><strong><span className="rr-orange-dot"/> Live scenario</strong><p>Your commerce platform has one collectible left. Two customers click Buy at the same moment. Both requests reach the API before the inventory page refreshes.</p></div><h2>What would you do to prevent two successful purchases?</h2><div className="rr-answer-options">{ANSWERS.map((a,i)=><button key={a.label} onClick={()=>setAnswer(i)} className={answer===i?"selected":""} aria-pressed={answer===i}><span>{"ABC"[i]}</span><strong>{a.label}</strong>{answer===i&&<CheckCircle2 size={18}/>}</button>)}</div>{answer!==null&&<div className={`rr-answer-feedback ${answer===1?"right":"try"}`} role="status"><span>{answer===1?<CheckCircle2 size={18}/>:<BookOpen size={18}/>}</span><div><strong>{answer===1?"Good call. Here's why.":"Not quite. Here's what matters."}</strong><p>{ANSWERS[answer].feedback}</p>{answer!==1&&<button onClick={()=>setAnswer(null)}>Try a different answer ↗</button>}</div></div>}<div className="rr-exercise-footer"><span>{answer===null?"Choose an option to see the reasoning.":"Your first practice question is complete."}</span><button className="rr-btn rr-btn-primary" onClick={()=>step("survey")}>Build my plan <ArrowRight size={16}/></button></div></div></section>}
-    {stage==="survey"&&<section className="rr-survey"><div className="rr-page-title"><div className="rr-overline">YOUR INTERVIEW / SETUP</div><h1>Let's make it yours.</h1><p>Tell us the company and position. Everything else is optional.</p></div><div className="rr-survey-grid"><div className="rr-form-sheet"><div className="rr-sheet-heading"><span>01</span><div><h2>The basics</h2><p>Two fields to get started.</p></div></div><div className="rr-fields"><label>Company name <strong>*</strong><input value={profile.company} maxLength={120} placeholder="e.g. Dynamics Inc." onChange={e=>setProfile(p=>({...p,company:e.target.value}))}/></label><label>Job title <strong>*</strong><input value={profile.role} maxLength={120} placeholder="e.g. Software Engineer" onChange={e=>setProfile(p=>({...p,role:e.target.value,roleFamily:inferRoleFamily(e.target.value)}))}/></label></div><div className="rr-field-split"><label>Career field<select value={profile.roleFamily||inferRoleFamily(profile.role)} onChange={e=>setProfile(p=>({...p,roleFamily:e.target.value as Profile["roleFamily"]}))}>{ROLE_FAMILIES.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label>Question style<select value={profile.questionStyle||"mixed"} onChange={e=>setProfile(p=>({...p,questionStyle:e.target.value as Profile["questionStyle"]}))}><option value="mixed">Mix short Q&A and scenarios</option><option value="short">Short-answer Q&A</option><option value="scenario">Scenario deep dives</option></select></label></div><p className="rr-role-topics">Suggested focus: {roleFamilyDetails(profile.roleFamily||inferRoleFamily(profile.role)).topics.slice(0,4).join(" · ")}. Your job title and posting determine the final questions.</p><div className="rr-field-split"><label>Experience level<select value={profile.level} onChange={e=>setProfile(p=>({...p,level:e.target.value as Profile["level"]}))}>{["Intern","Junior","Mid-level","Senior","Staff / Lead"].map(level=><option key={level}>{level}</option>)}</select></label><label>Interview date <span>(optional)</span><input type="date" value={profile.interviewDate} onChange={e=>setProfile(p=>({...p,interviewDate:e.target.value}))}/></label></div><div className="rr-form-divider"/><div className="rr-sheet-heading rr-small-heading"><span>02</span><div><h2>Tools and skills <small>optional</small></h2><p>Include only tools relevant to your role; coding is not required.</p></div></div><div className="rr-stack-entry"><input aria-label="Add technology" value={stackEntry} placeholder="Add a relevant tool or skill" onChange={e=>setStackEntry(e.target.value)} onKeyDown={e=>{if(e.key===","||e.key==="Enter"){e.preventDefault();addTech(stackEntry);}}}/><button onClick={()=>addTech(stackEntry)} aria-label="Add technology">Add <ArrowRight size={15}/></button></div><div className="rr-stack-tags">{profile.stack.map(s=><button key={s} className="selected" onClick={()=>setProfile(p=>({...p,stack:p.stack.filter(x=>x!==s)}))}>{s} <X size={12}/></button>)}{[...roleFamilyDetails(profile.roleFamily||inferRoleFamily(profile.role)).skills,...STACK_SUGGESTIONS].filter((s,i,a)=>a.indexOf(s)===i&&!profile.stack.includes(s)).slice(0,6).map(s=><button key={s} onClick={()=>addTech(s)}>+ {s}</button>)}</div><button className="rr-advanced-trigger" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>{advanced?"Hide additional context":"Add job description, links or experience"}<ChevronDown size={15}/></button>{advanced&&<div className="rr-advanced"><label>Job posting link <span>optional</span><input value={profile.jobUrl} onChange={e=>setProfile(p=>({...p,jobUrl:e.target.value}))} placeholder="https://company.com/careers"/></label><label>Job description <span>optional</span><textarea rows={3} maxLength={9000} value={profile.jobDescription} onChange={e=>setProfile(p=>({...p,jobDescription:e.target.value}))}/></label><label>Your experience <span>optional</span><textarea rows={3} maxLength={4500} value={profile.background} onChange={e=>setProfile(p=>({...p,background:e.target.value}))}/></label></div>}</div><aside className="rr-track-sheet"><div className="rr-sheet-heading"><span>03</span><div><h2>Choose your practice</h2><p>Use any combination. Change it later.</p></div></div><div className="rr-tracks">{TRACKS.map(t=>{const Icon=t.icon;const enabled=profile.preferences?.[t.id]??true;return <button key={t.id} onClick={()=>toggle(t.id)} className={enabled?"enabled":""} role="checkbox" aria-checked={enabled}><Icon size={19}/><span><strong>{t.name}</strong><small>{t.sub}</small></span><i>{enabled?<Check size={14}/>:null}</i></button>;})}</div><p className="rr-track-note"><ShieldCheck size={15}/> Your answers personalize your private practice workspace.</p></aside></div>{validation&&<div className="rr-error" role="alert">{validation}</div>}<div className="rr-survey-actions"><span>Usually takes less than a minute.</span><button className="rr-btn rr-btn-primary" onClick={finalize}>Continue to my plan <ArrowRight size={17}/></button></div></section>}
-    {stage==="review"&&<section className="rr-unlock"><div className="rr-unlock-intro"><div className="rr-overline">YOUR PREPARATION / READY TO BUILD</div><h1>A plan for <em>{profile.company||"your company"}.</em></h1><p>Tailored to the role, technologies and interview practice you selected. Review your setup before continuing.</p><div className="rr-plan-summary"><div><span>COMPANY</span><strong>{profile.company||"—"}</strong></div><div><span>POSITION</span><strong>{profile.role||"—"}</strong></div><div><span>PRACTICE MODES</span><strong>{enabledTracks.length} selected</strong></div></div><button className="rr-quiet-link" onClick={()=>step("survey")}><ArrowLeft size={14}/> Edit my setup</button></div><div className="rr-unlock-card">
-      <div className="rr-unlock-card-head"><span>YOUR PRACTICE WORKSPACE</span></div>
-      <div className="rr-plan-features">{["Company research with sources","Technical and behavioral practice","Coding labs and automated tests","Spoken mock interviews","AI feedback and interviewer questions"].map(label=><div key={label}><Check size={16}/>{label}</div>)}</div>
-      <button className="rr-btn rr-btn-primary rr-wide" onClick={()=>onPrepare(profile)}>Continue to workspace <ArrowRight size={17}/></button>
-      {!signedIn&&<p className="rr-plan-access">Sign in to save your work and request AI research.</p>}
-      <button className="rr-free-link" onClick={onExploreDemo}>Explore a sample workspace</button>
-     </div></section>}
-   </main>
-   <footer className="rr-foot"><span>Prep Studio © 2026</span><span><button onClick={onLater}>Go to workspace</button><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span></footer>
- </div>;
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncSystem = () => setSystemDark(media.matches);
+    const syncPreference = (event: StorageEvent) => {
+      if (event.key === THEME_KEY || event.key === null) setPreference(savedTheme());
+    };
+    setPreference(savedTheme());
+    syncSystem();
+    media.addEventListener("change", syncSystem);
+    window.addEventListener("storage", syncPreference);
+    return () => {
+      media.removeEventListener("change", syncSystem);
+      window.removeEventListener("storage", syncPreference);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("roleready:onboarding-stage:" + accountKey);
+      if (stored === "unlock") setStage("review");
+      else if (stored && STAGES.includes(stored as Stage)) setStage(stored as Stage);
+      const saved = localStorage.getItem("roleready:onboarding-profile:" + accountKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed.company === "string") {
+          setProfile({
+            ...initialProfile,
+            ...parsed,
+            roleFamily: isRoleFamily(parsed.roleFamily) ? parsed.roleFamily : undefined,
+            preferences: { ...DEFAULT_PREFS, ...parsed.preferences }
+          });
+        }
+      }
+    } catch {
+      // Setup can continue when browser storage is unavailable.
+    }
+    setLoaded(true);
+  }, [accountKey]);
+
+  useEffect(() => {
+    if (!loaded || signal.aborted) return;
+    try {
+      localStorage.setItem("roleready:onboarding-stage:" + accountKey, stage);
+      localStorage.setItem("roleready:onboarding-profile:" + accountKey, JSON.stringify(profile));
+    } catch {
+      // Setup can continue when browser storage is unavailable.
+    }
+  }, [accountKey, loaded, profile, signal, stage]);
+
+  useLayoutEffect(() => {
+    const id = destination.current;
+    if (!id) return;
+    destination.current = null;
+    const target = id === "main" ? main.current : document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    if (id === "main") window.scrollTo(0, 0);
+    else target?.scrollIntoView();
+  }, [stage]);
+
+  function step(next: Stage, target = "main") {
+    if (stage === next) return;
+    if (stage === "welcome" && ["#free-practice", "#how-it-works"].includes(window.location.hash)) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    destination.current = target;
+    setValidation("");
+    setHistory(previous => [...previous, stage]);
+    setStage(next);
+  }
+
+  function goBack() {
+    destination.current = "main";
+    setValidation("");
+    setStage(history.at(-1) ?? (stage === "review" ? "survey" : "welcome"));
+    setHistory(previous => previous.slice(0, -1));
+  }
+
+  function openLandingSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (stage === "welcome" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    step("welcome", id);
+  }
+
+  function toggleTheme() {
+    const next = dark ? "light" : "dark";
+    setPreference(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* Keep the current selection for this visit. */ }
+  }
+
+  function addTech(raw: string) {
+    const value = raw.trim().replace(/,$/, "");
+    if (value) setProfile(previous => ({ ...previous, stack: [...new Set([...previous.stack, value])].slice(0, 18) }));
+    setStackEntry("");
+  }
+
+  function toggleTrack(id: keyof PrepPreferences) {
+    setProfile(previous => ({
+      ...previous,
+      preferences: { ...DEFAULT_PREFS, ...previous.preferences, [id]: !(previous.preferences?.[id] ?? true) }
+    }));
+  }
+
+  function finalize(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const company = profile.company.trim();
+    const role = profile.role.trim();
+    if (company.length < 2 || role.length < 2) {
+      setValidation("Enter a company and job title with at least two characters each.");
+      return;
+    }
+    if (!enabledTracks.length) {
+      setValidation("Choose at least one practice type.");
+      return;
+    }
+    setProfile(previous => ({ ...previous, company, role }));
+    step("review");
+  }
+
+  const setup = stage === "survey" || stage === "review";
+  const roleFamily = profile.roleFamily || inferRoleFamily(profile.role);
+  const suggestedSkills = [...new Set([...roleFamilyDetails(roleFamily).skills, ...STACK_SUGGESTIONS])]
+    .filter(skill => !profile.stack.includes(skill)).slice(0, 6);
+
+  return <div className="rr-onboarding" data-theme={dark ? "dark" : "light"} data-stage={stage}>
+    <header className="rr-head">
+      <button className="rr-logo" type="button" onClick={() => {
+        if (stage === "welcome") window.scrollTo(0, 0);
+        else step("welcome");
+      }} aria-label="Prep Studio home"><span className="rr-logo-mark">p<span>.</span></span><span>prep</span><small>studio</small></button>
+      <nav className="rr-head-actions" aria-label="Welcome navigation">
+        <a href="#how-it-works" onClick={event => openLandingSection(event, "how-it-works")}>How it works</a>
+        <a href="#free-practice" onClick={event => openLandingSection(event, "free-practice")}>Free practice</a>
+        <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={toggleTheme}>
+          {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
+        </button>
+        {signedIn ? <span className="rr-signed"><CheckCircle2 size={15} aria-hidden="true"/><span>{email?.split("@")[0] || "Signed in"}</span></span>
+          : authReady && <button type="button" className="rr-signin" onClick={onSignIn}>Sign in <ArrowRight size={14} aria-hidden="true"/></button>}
+      </nav>
+    </header>
+
+    {stage !== "welcome" && <div className="rr-steps">
+      <button type="button" className="rr-back-link" onClick={goBack}><ArrowLeft size={15} aria-hidden="true"/> Back</button>
+      {setup && <ol className="journey-progress" aria-label="Plan setup">
+        <li aria-current={stage === "survey" ? "step" : undefined}><span>{stage === "review" ? <Check size={13} aria-hidden="true"/> : "1"}</span> Your role</li>
+        <li aria-current={stage === "review" ? "step" : undefined}><span>2</span> Review</li>
+      </ol>}
+    </div>}
+
+    <main ref={main} className="rr-main" tabIndex={-1}>
+      {stage === "welcome" && <>
+        <section className="rr-welcome">
+          <div className="rr-welcome-copy">
+            <h1>Interview prep <em>built for your role.</em></h1>
+            <p>Build a plan from public sources about your target company. Rehearse realistic questions out loud and get feedback for your next answer.</p>
+            <div className="rr-cta-line">
+              <a className="rr-btn rr-btn-primary" href="#free-practice">Try a free question <ArrowRight size={18} aria-hidden="true"/></a>
+              <button type="button" className="rr-btn rr-btn-outline" onClick={() => step("survey")}>Build my plan</button>
+            </div>
+            <div className="rr-welcome-proof"><Check size={15} aria-hidden="true"/> No sign-in for free practice</div>
+          </div>
+          <HeroWorkflowPreview/>
+        </section>
+
+        <section id="how-it-works" className="journey-how" aria-labelledby="how-it-works-heading" tabIndex={-1}>
+          <div className="journey-section-title">
+            <h2 id="how-it-works-heading">How it works</h2>
+            <button type="button" className="rr-quiet-link" onClick={() => { setTour(0); step("tour"); }}>Walk through an example <ArrowRight size={15} aria-hidden="true"/></button>
+          </div>
+          <ol className="journey-how-steps">
+            {STEPS.map(({ title, description, icon: Icon }) => <li key={title}>
+              <span className="journey-step-icon"><Icon size={19} aria-hidden="true"/></span>
+              <div><h3>{title}</h3><p>{description}</p></div>
+            </li>)}
+          </ol>
+        </section>
+        <RolePractice onStart={family => {
+          setProfile(previous => ({ ...previous, roleFamily: family }));
+          step("survey");
+        }}/>
+        {landingDetails}
+      </>}
+
+      {stage === "tour" && <section className="rr-tour journey-tour">
+        <div className="rr-page-title"><h1>See a practice session</h1><p>From company research to your next rehearsal.</p></div>
+        <div className="rr-tour-grid">
+          <div className="rr-tour-list">
+            {TOUR.map(({ title }, index) => <button key={title} type="button" className={tour === index ? "rr-tour-item active" : "rr-tour-item"} aria-pressed={tour === index} onClick={() => setTour(index)}>
+              <span>{index + 1}</span><div><strong>{title}</strong></div><ArrowRight size={17} aria-hidden="true"/>
+            </button>)}
+            <div className="rr-actions">
+              <button type="button" className="rr-btn rr-btn-primary" onClick={() => tour < TOUR.length - 1 ? setTour(tour + 1) : step("exercise")}>
+                {tour < TOUR.length - 1 ? "Next" : "Try the example"} <ArrowRight size={16} aria-hidden="true"/>
+              </button>
+              <button type="button" className="rr-btn rr-btn-text" onClick={() => step("survey")}>Skip tour</button>
+            </div>
+          </div>
+          <article className="rr-tour-panel" aria-live="polite">
+            <div className="rr-tour-panel-top">Example workspace</div>
+            <div className="rr-tour-panel-main">
+              <h2>{TOUR[tour].title}</h2><p>{TOUR[tour].description}</p>
+              <blockquote>{TOUR[tour].example}</blockquote>
+            </div>
+          </article>
+        </div>
+      </section>}
+
+      {stage === "exercise" && <section className="rr-exercise">
+        <div className="rr-exercise-intro">
+          <h1>Try an example</h1><p>Pick an answer to see the reasoning.</p>
+          <div className="rr-demo-caption"><Clock3 size={16} aria-hidden="true"/> About a minute · No signup needed</div>
+        </div>
+        <div className="rr-exercise-card">
+          <div className="rr-situation"><strong>Sample scenario</strong><p>Two buyers check out at the same time. Your store has one item left.</p></div>
+          <h2>How would you stop both orders from going through?</h2>
+          <div className="rr-answer-options">
+            {ANSWERS.map((option, index) => <button key={option.label} type="button" onClick={() => setAnswer(index)} className={answer === index ? "selected" : ""} aria-pressed={answer === index}>
+              <span aria-hidden="true">{"ABC"[index]}</span><strong>{option.label}</strong>{answer === index && <CheckCircle2 size={18} aria-hidden="true"/>}
+            </button>)}
+          </div>
+          {answer !== null && <div className={answer === 1 ? "rr-answer-feedback right" : "rr-answer-feedback try"} role="status">
+            <div><strong>{answer === 1 ? "That works" : "This leaves a gap"}</strong><p>{ANSWERS[answer].feedback}</p></div>
+          </div>}
+          <div className="rr-exercise-footer"><button type="button" className="rr-btn rr-btn-primary" onClick={() => step("survey")}>Build my plan <ArrowRight size={16} aria-hidden="true"/></button></div>
+        </div>
+      </section>}
+
+      {stage === "survey" && <section className="rr-survey journey-setup">
+        <div className="rr-page-title"><h1>What’s the interview for?</h1><p>Enter the company and job title. Add details if you have them.</p></div>
+        <form className="rr-form-sheet" onSubmit={finalize}>
+          <div className="rr-fields">
+            <label>Company name<input value={profile.company} required minLength={2} maxLength={120} placeholder="e.g. Dynamics Inc." onChange={event => {
+              setProfile(previous => ({ ...previous, company: event.target.value }));
+              setValidation("");
+            }}/></label>
+            <label>Job title<input value={profile.role} required minLength={2} maxLength={120} placeholder="e.g. Software Engineer" onChange={event => {
+              setProfile(previous => ({ ...previous, role: event.target.value }));
+              setValidation("");
+            }}/></label>
+          </div>
+          <details className="journey-details">
+            <summary>Add job details <span>Optional</span><ChevronDown size={17} aria-hidden="true"/></summary>
+            <div className="journey-details-body">
+              <div className="rr-field-split">
+                <label>Career field<select value={roleFamily} onChange={event => setProfile(previous => ({ ...previous, roleFamily: event.target.value as Profile["roleFamily"] }))}>
+                  {ROLE_FAMILIES.map(family => <option key={family.id} value={family.id}>{family.label}</option>)}
+                </select></label>
+                <label>Experience level<select value={profile.level} onChange={event => setProfile(previous => ({ ...previous, level: event.target.value as Profile["level"] }))}>
+                  {["Intern", "Junior", "Mid-level", "Senior", "Staff / Lead"].map(level => <option key={level}>{level}</option>)}
+                </select></label>
+              </div>
+              <div className="rr-field-split">
+                <label>Interview date<input type="date" value={profile.interviewDate} onChange={event => setProfile(previous => ({ ...previous, interviewDate: event.target.value }))}/></label>
+                <label>Question style<select value={profile.questionStyle || "mixed"} onChange={event => setProfile(previous => ({ ...previous, questionStyle: event.target.value as Profile["questionStyle"] }))}>
+                  <option value="mixed">A mix of both</option><option value="short">Short answers</option><option value="scenario">Real-world scenarios</option>
+                </select></label>
+              </div>
+              <label>Job posting link<input type="url" value={profile.jobUrl} maxLength={400} placeholder="https://company.com/careers" onInvalid={event => {
+                const details = event.currentTarget.closest("details");
+                if (details) details.open = true;
+              }} onChange={event => setProfile(previous => ({ ...previous, jobUrl: event.target.value }))}/></label>
+              <label>Job description<textarea rows={3} maxLength={9000} value={profile.jobDescription} onChange={event => setProfile(previous => ({ ...previous, jobDescription: event.target.value }))}/></label>
+              <label>Your experience<textarea rows={3} maxLength={4500} value={profile.background} placeholder="Add a project or paste résumé highlights." onChange={event => setProfile(previous => ({ ...previous, background: event.target.value }))}/></label>
+              <label htmlFor="journey-skill">Tools and skills</label>
+              <div className="rr-stack-entry">
+                <input id="journey-skill" value={stackEntry} placeholder="e.g. SQL" onChange={event => setStackEntry(event.target.value)} onKeyDown={event => {
+                  if (event.key === "Enter" || event.key === ",") { event.preventDefault(); addTech(stackEntry); }
+                }}/>
+                <button type="button" onClick={() => addTech(stackEntry)} aria-label="Add skill">Add <ArrowRight size={15} aria-hidden="true"/></button>
+              </div>
+              <div className="rr-stack-tags">
+                {profile.stack.map(skill => <button key={skill} type="button" className="selected" aria-label={"Remove " + skill} onClick={() => setProfile(previous => ({ ...previous, stack: previous.stack.filter(item => item !== skill) }))}>
+                  {skill} <X size={12} aria-hidden="true"/>
+                </button>)}
+                {suggestedSkills.map(skill => <button key={skill} type="button" onClick={() => addTech(skill)}>+ {skill}</button>)}
+              </div>
+            </div>
+          </details>
+          <details className="journey-details">
+            <summary>Choose practice types <span>{enabledTracks.length} selected</span><ChevronDown size={17} aria-hidden="true"/></summary>
+            <div className="rr-tracks journey-details-body">
+              {TRACKS.map(({ id, name, icon: Icon }) => {
+                const enabled = profile.preferences?.[id] ?? true;
+                return <button key={id} type="button" className={enabled ? "enabled" : ""} role="checkbox" aria-checked={enabled} onClick={() => { toggleTrack(id); setValidation(""); }}>
+                  <Icon size={18} aria-hidden="true"/><span><strong>{name}</strong></span><i aria-hidden="true">{enabled && <Check size={14}/>}</i>
+                </button>;
+              })}
+            </div>
+          </details>
+          {validation && <p className="rr-error" role="alert">{validation}</p>}
+          <div className="rr-survey-actions"><button type="submit" className="rr-btn rr-btn-primary">Review my plan <ArrowRight size={17} aria-hidden="true"/></button></div>
+        </form>
+      </section>}
+
+      {stage === "review" && <section className="rr-unlock journey-review">
+        <div className="rr-unlock-intro">
+          <h1>Review your plan</h1><p>Check the details before you start practicing.</p>
+          <dl className="rr-plan-summary">
+            <div><dt>Company</dt><dd>{profile.company || "Your company"}</dd></div>
+            <div><dt>Job title</dt><dd>{profile.role || "Your role"}</dd></div>
+            <div><dt>Practice types</dt><dd>{enabledTracks.map(track => track.name).join(", ")}</dd></div>
+          </dl>
+          <button type="button" className="rr-quiet-link" onClick={goBack}><ArrowLeft size={14} aria-hidden="true"/> Edit details</button>
+        </div>
+        <div className="rr-unlock-card">
+          <ListChecks size={24} aria-hidden="true"/>
+          <h2>Start with a free plan</h2>
+          <p>Get a study roadmap and sample questions for your role.</p>
+          <button type="button" className="rr-btn rr-btn-primary rr-wide" onClick={() => onPrepare(profile, "free")}>Start my plan <ArrowRight size={17} aria-hidden="true"/></button>
+          <div className="journey-research-option">
+            <button type="button" className="rr-btn rr-btn-outline rr-wide" onClick={() => onPrepare(profile, "research")}>Use company research <ArrowRight size={16} aria-hidden="true"/></button>
+            <p>{signedIn ? "Build a plan using cited public sources." : "Sign in to build a plan using cited public sources."}</p>
+          </div>
+          <button type="button" className="rr-free-link" onClick={onExploreDemo}>Explore a sample workspace</button>
+        </div>
+      </section>}
+    </main>
+    <footer className="rr-foot"><span>Prep Studio © 2026</span><span><button type="button" onClick={onLater}>Open workspace</button><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span></footer>
+  </div>;
 }

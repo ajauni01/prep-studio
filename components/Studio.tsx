@@ -30,25 +30,26 @@ import OnboardingExperience from "./OnboardingExperience";
 import { createWorkspaceClient, supabase } from "@/lib/supabase";
 import { supabaseGoogleConfigured } from '@/lib/supabase-config';
 import { isAdminRole, type AccountRole } from '@/lib/account-roles';
+import SignInPreview from '@/components/SignInPreview';
+import '@/app/workspace-ux.css';
 
 const googleSignInAvailable = supabaseGoogleConfigured();
 
 type View = "builder" | "create" | "overview" | "research" | "bank" | "practice" | "lab" | "voice" | "mock" | "interviewer" | "plan" | "settings";
 type ApiStatus = {configured:boolean;authEnabled:boolean;accessCodeRequired:boolean;rateLimitConfigured:boolean;publicEnabled:boolean};
 type MockResume = {workspaceId:string;text:string;error?:string};
-const NAV: {id:View;label:string;icon:typeof Layers3}[] = [
-  {id:"overview",label:"Overview",icon:Layers3},
-  {id:"research",label:"Company research",icon:Globe2},
-  {id:"bank",label:"Question bank",icon:BookOpen},
-  {id:"builder",label:"My interview builder",icon:ListChecks},
-  {id:"practice",label:"Practice studio",icon:Code2},
-  {id:"lab",label:"Coding studio",icon:Terminal},
-  {id:"voice",label:"Mock interviews",icon:BrainCircuit},
-  {id:"mock",label:"Mock assessment",icon:ClipboardList},
-  {id:"interviewer",label:"Ask the interviewer",icon:MessageCircleQuestion},
-  {id:"plan",label:"My roadmap",icon:CalendarDays},
+const TITLE:Record<View,string>={builder:"Interview builder",create:"New plan",overview:"Overview",research:"Company research",bank:"Question bank",practice:"Practice answers",lab:"Coding lab",voice:"Mock interviews",mock:"Timed quiz",interviewer:"Questions to ask",plan:"My roadmap",settings:"Settings"};
+const NAV: {label:string;items:{id:View;icon:typeof Layers3}[]}[] = [
+ {label:"Prepare",items:[
+  {id:"overview",icon:Layers3},{id:"plan",icon:CalendarDays},{id:"research",icon:Globe2},
+ ]},
+ {label:"Practice",items:[
+  {id:"practice",icon:BookOpen},{id:"voice",icon:BrainCircuit},{id:"lab",icon:Terminal},
+ ]},
+ {label:"More tools",items:[
+  {id:"bank",icon:ClipboardList},{id:"mock",icon:Timer},{id:"builder",icon:ListChecks},{id:"interviewer",icon:MessageCircleQuestion},
+ ]},
 ];
-const TITLE:Record<View,string>={builder:"Interview builder",create:"New research",overview:"Your preparation hub",research:"Company intelligence",bank:"Question library",practice:"Practice studio",lab:"Coding studio",voice:"Spoken mock interviews",mock:"Mock assessment",interviewer:"Questions to ask",plan:"Your study roadmap",settings:"Workspace settings"};
 const CAT_LABEL:Record<Category,string>={technical:"Technical",behavioral:"Behavioral",coding:"Coding",system_design:"System design"};
 const fmtDate=(value:string)=>{try{return new Date(value).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});}catch{return value;}};
 const safeDate=(value:string)=>value?fmtDate(value):"Not scheduled";
@@ -109,7 +110,11 @@ function ResearchText({research}:{research:Research}){
 
 type StudioAccount = { session:Session|null; ownerKey:string; signal:AbortSignal; revision:number };
 
-export default function Studio(){
+function StudioLoading({landingDetails}:{landingDetails?:ReactNode}){
+ return <><div className="pc-studio-loading" role="status">Opening Prep Studio…</div>{landingDetails}</>;
+}
+
+export default function Studio({landingDetails}:{landingDetails?:ReactNode}={}){
  const [account,setAccount]=useState<StudioAccount|null>(null);
  useEffect(()=>{
   let ownerKey='guest';
@@ -139,11 +144,11 @@ export default function Studio(){
   if(!authObserver)openAccount(null);
   return()=>{stopped=true;controller.abort();authObserver?.data.subscription.unsubscribe();};
  },[]);
- if(!account)return <p className="info-strip" role="status">Opening Prep Studio…</p>;
- return <AccountStudio key={account.revision} account={account}/>;
+ if(!account)return <StudioLoading landingDetails={landingDetails}/>;
+ return <AccountStudio key={account.revision} account={account} landingDetails={landingDetails}/>;
 }
 
-function AccountStudio({account}:{account:StudioAccount}){
+function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDetails?:ReactNode}){
  const {session,ownerKey,signal}=account;
  const accessToken=session?.access_token;
  const workspaceClient=useMemo(()=>accessToken?createWorkspaceClient(accessToken):null,[accessToken]);
@@ -156,6 +161,7 @@ function AccountStudio({account}:{account:StudioAccount}){
  const [view,setView]=useState<View>("create");
  const [mobileMenu,setMobileMenu]=useState(false);
  const [form,setForm]=useState<Profile>(initialProfile);
+ const [researchFirst,setResearchFirst]=useState(false);
  const [stackInput,setStackInput]=useState("");
  const [resumeFileName,setResumeFileName]=useState("");
  const [resumeLoading,setResumeLoading]=useState(false);
@@ -183,14 +189,14 @@ function AccountStudio({account}:{account:StudioAccount}){
  const [quizStartAt,setQuizStartAt]=useState(0);
  const [quizElapsed,setQuizElapsed]=useState(0);
  const [quizDraft,setQuizDraft]=useState<Record<string,number>>({});
- const [queryStage,setQueryStage]=useState(0);
+ const setupResumeInput=useRef<HTMLInputElement>(null);
  const importRef=useRef<HTMLInputElement|null>(null);
  const active=workspaces.find(w=>w.id===activeId)||null;
  const selectedResume=mockResume?.workspaceId===active?.id?mockResume:null;
  const onboardingKey=session?.user.id?`roleready:onboarding-done:${session.user.id}`:"roleready:onboarding-done:guest";
  useEffect(()=>{
    if(!hydrated)return;
-   setOnboardingDone(localStorage.getItem(onboardingKey)==="yes");
+   try{setOnboardingDone(localStorage.getItem(onboardingKey)==="yes");}catch{setOnboardingDone(false);}
  },[hydrated,onboardingKey]);
  useEffect(()=>{
   if(!accessToken){setAccountRole('guest');return;}
@@ -202,12 +208,12 @@ function AccountStudio({account}:{account:StudioAccount}){
  },[accessToken,signal]);
  const completeOnboarding=()=>{localStorage.setItem(onboardingKey,"yes");setOnboardingDone(true);setForceOnboarding(false);};
 
- const answeredCount=active?Object.values(active.completed).filter(Boolean).length:0;
  const bookmarked=active?Object.values(active.bookmarks).filter(Boolean).length:0;
  const currentRoadmap=active?(active.roadmaps?.[active.activeRoadmapId||'']||makeRoadmap(active,7,active.profile.interviewStyle||'mixed')):null;
  const roadmapProgress=currentRoadmap?countRoadmap(currentRoadmap):{done:0,total:0};
- const tasksCount=roadmapProgress.total;
- const completedTasks=roadmapProgress.done;
+ const nextDay=currentRoadmap?.days.find(day=>day.items.some(item=>!item.completed));
+ const nextTopic=nextDay?.items.find(item=>!item.completed);
+ const canRehearse=Boolean(active&&(active.data.questions.length||active.data.askInterviewer.length));
 
  const notice=(s:string)=>{setToast(s);setTimeout(()=>setToast(""),4000);};
  useEffect(()=>{
@@ -260,18 +266,21 @@ function AccountStudio({account}:{account:StudioAccount}){
   const fn=()=>setQuizElapsed(Math.floor((Date.now()-quizStartAt)/1000));
   fn();const handle=setInterval(fn,1000);return()=>clearInterval(handle);
  },[quizStarted,quizStartAt]);
+ const openAccountDialog=useCallback((dialog:HTMLDialogElement|null)=>{
+  if(dialog&&!dialog.open)dialog.showModal();
+ },[]);
  useEffect(()=>{
-  if(!pending)return;
-  const interval=setInterval(()=>setQueryStage(n=>(n+1)%4),7000);
-  return()=>clearInterval(interval);
- },[pending]);
+  const resetSignIn=()=>setAuthLoading(false);
+  window.addEventListener("pageshow",resetSignIn);
+  return()=>window.removeEventListener("pageshow",resetSignIn);
+ },[]);
 
  const updateWorkspace=useCallback((id:string,fn:(w:PrepWorkspace)=>PrepWorkspace)=>{
   if(signal.aborted)return;
   setWorkspaces(prev=>prev.map(w=>w.id===id?{...fn(w),updatedAt:new Date().toISOString()}:w));
  },[signal]);
  const patchCurrent=(fn:(w:PrepWorkspace)=>PrepWorkspace)=>{if(active)updateWorkspace(active.id,fn);};
- const go=(v:View)=>{setView(v);setMobileMenu(false);setError("");window.scrollTo({top:0,behavior:"smooth"});};
+ const go=(v:View)=>{setView(v);setMobileMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});};
  const pickWorkspace=(id:string)=>{setActiveId(id);go("overview");setQuizStarted(false);setQuizDraft({});setPracticeId("");};
  const loadDemo=()=>{completeOnboarding();const w=makeDemoWorkspace();setWorkspaces(prev=>[w,...prev]);setActiveId(w.id);go("overview");notice("Illustrative demo loaded. Create a company research to see live sources.");};
  const addStack=(raw:string)=>{
@@ -345,15 +354,15 @@ function AccountStudio({account}:{account:StudioAccount}){
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:'Unable to read the selected file.');}
   finally{if(!signal.aborted)setResumeLoading(false);}
  };
- const createSelfGuided=()=>{
-  if(form.company.trim().length<2||form.role.trim().length<2){setError("Enter the company name and job role to begin.");return;}
-  const workspace=makeSelfGuidedWorkspace(form);
+ const createSelfGuided=(profile:Profile)=>{
+  if(profile.company.trim().length<2||profile.role.trim().length<2){setError("Enter the company name and job title to continue.");return;}
+  const workspace=makeSelfGuidedWorkspace(profile);
   setWorkspaces(previous=>[workspace,...previous]);setActiveId(workspace.id);go("overview");
   notice("Your self-guided interview plan is ready.");
  };
  const runGenerate=async()=>{
   if(!form.company.trim()||!form.role.trim()){setError("Enter the company name and job role to begin.");return;}
-  setPending(true);setError("");setQueryStage(0);
+  setPending(true);setError("");
   try{
    const response=await fetch("/api/generate",{method:"POST",headers:await authHeaders(),body:JSON.stringify({profile:form}),signal});
    const result=await response.json();signal.throwIfAborted();if(response.status===401&&supabase&&!session)setShowAuth(true);if(!response.ok)throw new Error(result.error||"Research failed.");
@@ -384,9 +393,8 @@ function AccountStudio({account}:{account:StudioAccount}){
    const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:`${window.location.origin}/auth/callback`}});
    if(error)throw error;
   }catch{
-   setAuthNotice("Google sign-in is unavailable. Please try again.");
-  }finally{
    setAuthLoading(false);
+   setAuthNotice("Google sign-in is unavailable. Please try again.");
   }
  };
  const deleteCurrent=async()=>{
@@ -426,113 +434,178 @@ function AccountStudio({account}:{account:StudioAccount}){
  },[active,filter,search]);
  const currentPractice=active?.data.questions.find(q=>q.id===practiceId)||active?.data.questions[0];
  const showWorkspace=Boolean(active&&view!=="create"&&view!=="settings");
- const authModal=showAuth&&supabase&&<div className="modal-backdrop" onClick={()=>setShowAuth(false)}>
-  <div className="modal" role="dialog" aria-modal="true" aria-label="Account" onClick={event=>event.stopPropagation()}>
-   <button className="modal-close" onClick={()=>setShowAuth(false)} aria-label="Close"><X size={20}/></button>
-   <Brand/><h2>{session?'Your Prep Studio account':'Sign in to Prep Studio'}</h2>
+ const planModes=researchFirst&&api?.configured!==false?["research","free"]:["free","research"];
+ const authModal=showAuth&&supabase&&<dialog ref={openAccountDialog} className="pc-account-dialog" aria-labelledby="pc-account-title"
+  onClose={()=>setShowAuth(false)} onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}>
+  <div className="modal">
+   <button className="modal-close" onClick={event=>event.currentTarget.closest("dialog")?.close()} aria-label="Close sign-in dialog"><X size={20}/></button>
+   <Brand/><h2 id="pc-account-title">{session?'Your Prep Studio account':'Sign in to Prep Studio'}</h2>
    {session?<><p>Signed in as <strong>{session.user.email}</strong>. Your workspaces sync to your account.</p>
     <button className="secondary-btn" onClick={async()=>{
      const result=await supabase?.auth.signOut({ scope: 'local' });
      if(result?.error){setAuthNotice('Sign-out was unavailable. Please try again.');return;}
      setShowAuth(false);
-    }}><LogOut size={16}/> Sign out</button></>:googleSignInAvailable?
+    }}><LogOut size={16}/> Sign out</button></>:googleSignInAvailable?<>
+    <SignInPreview phase={authLoading?'opening':'ready'}/>
     <button type="button" className="google-auth-btn" disabled={authLoading} onClick={onGoogleLogin}>
-     {authLoading?<LoaderCircle size={17} className="spin" aria-hidden="true"/>:<span className="google-letter" aria-hidden="true">G</span>}
-     {authLoading?'Opening Google…':'Continue with Google'}
-    </button>:<p>Google sign-in is unavailable.</p>}
-   {authNotice&&<div className="info-strip" role="status">{authNotice}</div>}
+     <span className="google-letter" aria-hidden="true">G</span> Continue with Google
+    </button>
+    </>:<p>Google sign-in is unavailable.</p>}
+   {authNotice&&<div className="info-strip" role="alert">{authNotice}</div>}
   </div>
- </div>;
+ </dialog>;
 
- if(hydrated && (!workspaces.length || forceOnboarding) && !onboardingDone && view==="create") return <>
-   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} email={session?.user.email} authReady={googleSignInAvailable}
+ if(cacheOwner!==ownerKey)return <StudioLoading landingDetails={landingDetails}/>;
+ if((!workspaces.length||forceOnboarding)&&!onboardingDone&&view==="create")return <>
+   <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} email={session?.user.email} authReady={googleSignInAvailable} landingDetails={landingDetails}
     onSignIn={()=>googleSignInAvailable?setShowAuth(true):notice("Sign-in is unavailable. You can still use the free demo.")}
     onExploreDemo={loadDemo}
-    onPrepare={(p)=>{setForm(p);completeOnboarding();go("create");}}
+    onPrepare={(p,mode)=>{
+     setForm(p);
+     setResearchFirst(mode==="research");
+     completeOnboarding();
+     if(mode==="free")createSelfGuided(p);
+     else go("create");
+    }}
     onLater={()=>{completeOnboarding();go("create");}}
    />
    {authModal}
   </>;
  return <div className="shell">
   {mobileMenu&&<div className="mobile-backdrop" onClick={()=>setMobileMenu(false)} />}
-  <aside className={`sidebar ${mobileMenu?"sidebar-open":""}`}>
+  <aside id="workspace-sidebar" className={`sidebar ${mobileMenu?"sidebar-open":""}`}>
    <div className="sidebar-top"><Brand/><button className="icon-btn mobile-close" aria-label="Close menu" onClick={()=>setMobileMenu(false)}><X size={19}/></button></div>
-   <button className="new-workspace" onClick={()=>{setForm(initialProfile);go("create");}}><Plus size={17}/> New research <span>⌘ + N</span></button>
-   <div className="sidebar-section">WORKSPACE</div>
-   <nav className="sidebar-nav">
-    {NAV.map(item=>{const Icon=item.icon;const selected=view===item.id;return <button key={item.id} disabled={!active} className={`nav-item ${selected?"nav-active":""}`} onClick={()=>go(item.id)}><Icon size={18}/><span>{item.label}</span>{item.id==="bank"&&active&&<small>{active.data.questions.length}</small>}</button>;})}
-   </nav>
-   <div className="sidebar-section sidebar-recents">YOUR COMPANIES <span>{workspaces.length}</span></div>
+   <button className="new-workspace" onClick={()=>{setForm(initialProfile);setStackInput("");setResumeFileName("");setResearchFirst(false);go("create");}}><Plus size={17}/> New plan</button>
+   {active&&<nav className="sidebar-nav pc-workspace-nav" aria-label="Workspace">
+    {NAV.map((group,index)=><div className="pc-nav-group" key={group.label} role="group" aria-labelledby={`workspace-nav-${index}`}>
+     <h2 id={`workspace-nav-${index}`}>{group.label}</h2>
+     {group.items.map(({id,icon:Icon})=><button key={id} aria-current={view===id?"page":undefined} className={`nav-item ${view===id?"nav-active":""}`} onClick={()=>go(id)}><Icon size={17} aria-hidden="true"/><span>{TITLE[id]}</span></button>)}
+    </div>)}
+   </nav>}
+   <div className="sidebar-section sidebar-recents">Your plans <span>{workspaces.length}</span></div>
    <div className="workspace-list">
-    {workspaces.length?workspaces.slice(0,10).map(w=><button key={w.id} title={w.profile.role} className={`workspace-shortcut ${w.id===activeId?"selected":""}`} onClick={()=>pickWorkspace(w.id)}><span className="workspace-avatar">{w.profile.company.replace(/\(DEMO\)/gi,"").trim()[0]?.toUpperCase()}</span><span><strong>{excerpt(w.profile.company,22)}</strong><small>{excerpt(w.profile.role,24)}</small></span>{w.id===activeId&&<span className="selected-dot"/>}</button>):<p className="sidebar-empty">Your company research will appear here.</p>}
+    {workspaces.length?workspaces.slice(0,10).map(w=><button key={w.id} title={w.profile.role} aria-current={w.id===activeId?"true":undefined} className={`workspace-shortcut ${w.id===activeId?"selected":""}`} onClick={()=>pickWorkspace(w.id)}><span className="workspace-avatar">{w.profile.company.replace(/\(DEMO\)/gi,"").trim()[0]?.toUpperCase()}</span><span><strong>{excerpt(w.profile.company,22)}</strong><small>{excerpt(w.profile.role,24)}</small></span>{w.id===activeId&&<span className="selected-dot"/>}</button>):<p className="sidebar-empty">Create a plan to start preparing.</p>}
    </div>
    <div className="sidebar-footer">
-    <div className="sidebar-guide"><span className="guide-icon"><Sparkles size={17}/></span><strong>Built around your role.</strong><p>Research the company, practice your answers, and build your next interview plan.</p><button onClick={()=>go("create")}>Start preparing <ArrowRight size={14}/></button></div>
-    <button className={`nav-item ${view==="settings"?"nav-active":""}`} onClick={()=>go("settings")}><Settings2 size={18}/> <span>Settings & data</span></button>
+    <button aria-current={view==="settings"?"page":undefined} className={`nav-item ${view==="settings"?"nav-active":""}`} onClick={()=>go("settings")}><Settings2 size={18}/> <span>Settings</span></button>
    </div>
   </aside>
 
   <div className="main-frame">
    <header className="topbar">
-    <div className="topbar-left"><button className="icon-btn mobile-hamburger" aria-label="Open navigation" onClick={()=>setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumbs">Workspace <ChevronRight size={14}/> <strong>{TITLE[view]}</strong></span></div>
-    <div className="topbar-right"><span className="topbar-status"><span className={`status-dot ${api?.configured?"on":"off"}`}/>{api?.configured?"AI connected":"Setup needed"}</span>{supabase?<button className="profile-control" onClick={()=>setShowAuth(true)}><span className="user-avatar">{session?.user.email?.charAt(0).toUpperCase()||<LogIn size={17}/>}</span><span>{session?.user.email?excerpt(session.user.email.split("@")[0],16):"Sign in"}</span>{session&&isAdminRole(accountRole)&&<span className="account-role-tag">{accountRole==='super_admin'?'Super admin':'Admin'}</span>}<ChevronDown size={14}/></button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>}</div>
+    <div className="topbar-left"><button className="icon-btn mobile-hamburger" aria-label="Open navigation" aria-expanded={mobileMenu} aria-controls="workspace-sidebar" onClick={()=>setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumbs"><strong>{TITLE[view]}</strong></span></div>
+    <div className="topbar-right">{supabase?<button className="profile-control" onClick={()=>setShowAuth(true)}><span className="user-avatar">{session?.user.email?.charAt(0).toUpperCase()||<LogIn size={17}/>}</span><span>{session?.user.email?excerpt(session.user.email.split("@")[0],16):"Sign in"}</span>{session&&isAdminRole(accountRole)&&<span className="account-role-tag">{accountRole==='super_admin'?'Super admin':'Admin'}</span>}<ChevronDown size={14}/></button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>}</div>
    </header>
    <main className="main-content">
     {error&&<div role="alert" className="error-banner"><CircleHelp size={18}/><span>{error}</span><button aria-label="Dismiss" onClick={()=>setError("")}><X size={16}/></button></div>}
     {view==="create"&&<>
-     <div className="hero-create"><div className="hero-copy"><div className="eyebrow"><span className="eyebrow-dot"/> A BETTER WAY TO PREPARE</div><h1>Build a plan for your next interview.</h1><p>Tell us the company and role. We’ll bring together relevant research, interview questions and realistic practice sessions.</p><div className="hero-features"><span><CheckCircle2 size={16}/> Research with sources</span><span><CheckCircle2 size={16}/> Practice that feels real</span><span><CheckCircle2 size={16}/> Useful feedback</span></div></div><div className="rr-create-steps" aria-label="Preparation steps"><span><b>01</b> Company research</span><span><b>02</b> Interview questions</span><span><b>03</b> Practice and feedback</span></div></div>
-     <div className="create-grid">
-      <section className="panel form-panel"><div className="panel-header"><div><div className="section-kicker">01 / INPUTS</div><h2>Create your interview workspace</h2><p>Tell us where you&apos;re interviewing. We&apos;ll take it from there.</p></div><span className="panel-step">1 of 2</span></div>
-       <form onSubmit={e=>{e.preventDefault();runGenerate();}} className="research-form">
-        <div className="two-fields"><label>Company name <span className="required">*</span><input required autoFocus value={form.company} onChange={e=>setForm(f=>({...f,company:e.target.value}))} placeholder="e.g. Dynamics Inc., Microsoft, or Nintendo" maxLength={120}/></label><label>Job title <span className="required">*</span><input required value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,roleFamily:inferRoleFamily(e.target.value)}))} placeholder="e.g. Junior Software Engineer" maxLength={120}/></label></div>
+     <header className="pc-plan-heading">
+      <h1>Build a plan for your next interview.</h1>
+      <p>Enter the company and job title. Add the job posting or your experience for more relevant practice.</p>
+     </header>
+     <div className="create-grid pc-plan-grid">
+      <section className="panel form-panel" aria-label="Interview details">
+       <form onSubmit={e=>{
+        e.preventDefault();
+        const submitter=(e.nativeEvent as SubmitEvent).submitter;
+        if(submitter instanceof HTMLButtonElement&&submitter.value==="research"){
+         if(api?.authEnabled&&!session&&googleSignInAvailable){setShowAuth(true);return;}
+         void runGenerate();
+        }else createSelfGuided(form);
+       }} className="research-form">
+        <div className="two-fields">
+         <label>Company name<input required minLength={2} value={form.company} onChange={e=>setForm(f=>({...f,company:e.target.value}))} placeholder="e.g. Microsoft" maxLength={120}/></label>
+         <label>Job title<input required minLength={2} value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,roleFamily:inferRoleFamily(e.target.value)}))} placeholder="e.g. Software Engineer" maxLength={120}/></label>
+        </div>
+        <details className="pc-plan-details" onInvalidCapture={event=>{event.currentTarget.open=true;}}>
+         <summary>Add job details or experience <small>Optional</small><ChevronDown size={17} aria-hidden="true"/></summary>
+         <div className="pc-plan-optional">
+        <div className="two-fields"><label>Job posting link<input type="url" value={form.jobUrl} onChange={e=>setForm(f=>({...f,jobUrl:e.target.value}))} placeholder="https://company.com/careers/..."/></label><label>Company website<input type="url" value={form.companyUrl} onChange={e=>setForm(f=>({...f,companyUrl:e.target.value}))} placeholder="https://company.com"/></label></div>
+        <label>Job description<textarea rows={3} maxLength={9000} value={form.jobDescription} onChange={e=>setForm(f=>({...f,jobDescription:e.target.value}))} placeholder="Paste the job description"/></label>
+        <label>Your experience<textarea rows={3} maxLength={4500} value={form.background} onChange={e=>setForm(f=>({...f,background:e.target.value}))} placeholder="Paste relevant projects, skills, or résumé highlights"/></label>
+        <div className="pc-resume-upload">
+         <div><strong><FileText size={16}/> Import résumé highlights</strong><p>PDF, DOCX, TXT, or Markdown up to 3 MB. Review and edit the extracted text above.</p>{resumeFileName&&<small>Imported {resumeFileName}</small>}</div>
+         <input ref={setupResumeInput} type="file" accept=".pdf,.docx,.txt,.md" hidden disabled={resumeLoading} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadResume(file);e.currentTarget.value="";}}/>
+         <button className="secondary-btn" type="button" disabled={resumeLoading} onClick={()=>setupResumeInput.current?.click()}>{resumeLoading?<LoaderCircle size={15} className="spin"/>:<UploadCloud size={15}/>} {resumeLoading?"Reading résumé…":"Import résumé"}</button>
+        </div>
         <div className="two-fields"><label>Career field<select value={form.roleFamily||inferRoleFamily(form.role)} onChange={e=>setForm(f=>({...f,roleFamily:e.target.value as Profile["roleFamily"]}))}>{ROLE_FAMILIES.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label>Question format<select value={form.questionStyle||"mixed"} onChange={e=>setForm(f=>({...f,questionStyle:e.target.value as Profile["questionStyle"]}))}><option value="mixed">Mix quick Q&A and scenarios</option><option value="short">Short-answer Q&A</option><option value="scenario">Deeper scenario questions</option></select></label></div>
-        <p className="pc-role-hint">Relevant topics: {roleFamilyDetails(form.roleFamily||inferRoleFamily(form.role)).topics.slice(0,4).join(" · ")}. Customize these through your job description.</p>
-        <div className="two-fields"><label>Experience level<select value={form.level} onChange={e=>setForm(f=>({...f,level:e.target.value as Profile["level"]}))}>{["Intern","Junior","Mid-level","Senior","Staff / Lead"].map(t=><option key={t}>{t}</option>)}</select></label><label>Interview date <span className="muted-label">(optional)</span><input type="date" value={form.interviewDate} onChange={e=>setForm(f=>({...f,interviewDate:e.target.value}))}/></label></div>
-        <div className="form-divider"/>
-        <label>Relevant tools and skills <span className="muted-label">— optional for every career field</span><div className="stack-box"><div className="selected-stacks">{form.stack.map(s=><span className="stack-chip" key={s}>{s}<button type="button" aria-label={`Remove ${s}`} onClick={()=>setForm(f=>({...f,stack:f.stack.filter(x=>x!==s)}))}><X size={12}/></button></span>)}<input aria-label="Add technology" value={stackInput} onChange={e=>setStackInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"||e.key===","){e.preventDefault();addStack(stackInput);}}} onBlur={()=>addStack(stackInput)} placeholder="e.g. ArcGIS Pro, Terraform, SIEM"/></div></div></label>
+        <div className="two-fields"><label>Experience level<select value={form.level} onChange={e=>setForm(f=>({...f,level:e.target.value as Profile["level"]}))}>{["Intern","Junior","Mid-level","Senior","Staff / Lead"].map(t=><option key={t}>{t}</option>)}</select></label><label>Interview date<input type="date" value={form.interviewDate} onChange={e=>setForm(f=>({...f,interviewDate:e.target.value}))}/></label></div>
+        <label>Relevant tools and skills<div className="stack-box"><div className="selected-stacks">{form.stack.map(s=><span className="stack-chip" key={s}>{s}<button type="button" aria-label={`Remove ${s}`} onClick={()=>setForm(f=>({...f,stack:f.stack.filter(x=>x!==s)}))}><X size={12}/></button></span>)}<input aria-label="Add technology" value={stackInput} onChange={e=>setStackInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"||e.key===","){e.preventDefault();addStack(stackInput);}}} onBlur={()=>addStack(stackInput)} placeholder="e.g. ArcGIS Pro or Terraform"/></div></div></label>
         <div className="chip-suggestions">{[...roleFamilyDetails(form.roleFamily||inferRoleFamily(form.role)).skills,...STACK_SUGGESTIONS].filter((s,i,a)=>a.indexOf(s)===i&&!form.stack.some(t=>t.toLowerCase()===s.toLowerCase())).slice(0,12).map(s=><button key={s} type="button" onClick={()=>addStack(s)}>+ {s}</button>)}</div>
-        <div className="two-fields"><label>Company website <span className="muted-label">(optional)</span><input type="url" value={form.companyUrl} onChange={e=>setForm(f=>({...f,companyUrl:e.target.value}))} placeholder="https://company.com"/></label><label>Job posting URL <span className="muted-label">(optional)</span><input type="url" value={form.jobUrl} onChange={e=>setForm(f=>({...f,jobUrl:e.target.value}))} placeholder="https://company.com/careers/..."/></label></div>
-        <label>Job description <span className="muted-label">(recommended)</span><textarea rows={4} maxLength={9000} value={form.jobDescription} onChange={e=>setForm(f=>({...f,jobDescription:e.target.value}))} placeholder="Paste the job description here. The more precise it is, the more relevant your practice questions will be."/></label>
-        <div className="two-fields"><label>Expected interview format <span className="muted-label">(used to prioritize your roadmap)</span><select value={form.interviewStyle||'mixed'} onChange={e=>setForm(f=>({...f,interviewStyle:e.target.value as Profile['interviewStyle']}))}>{INTERVIEW_STYLES.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label><label>Your relevant background <span className="muted-label">(optional)</span><textarea rows={3} maxLength={4500} value={form.background} onChange={e=>setForm(f=>({...f,background:e.target.value}))} placeholder="Paste résumé highlights or relevant experience…"/></label></div>
-        <div className="pc-resume-upload"><div><strong><FileText size={16}/> Add your application résumé</strong><p>Optional. Upload the résumé used for this application, or paste highlights above. Extracted text helps personalize behavioral practice and your roadmap. No original file is retained by the extraction service.</p>{resumeFileName&&<small>Imported: {resumeFileName} · You can edit the extracted text above.</small>}</div><label className="secondary-btn">{resumeLoading?<LoaderCircle size={15} className="spin"/>:<UploadCloud size={15}/>} {resumeLoading?'Reading résumé…':'Upload résumé'}<input type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" hidden disabled={resumeLoading} onChange={e=>{const file=e.target.files?.[0];if(file)uploadResume(file);e.target.value='';}}/></label></div>
-        <div className="form-footer"><div><span className="footer-label">Research depth</span><div className="segmented"><button type="button" className={form.depth==="focused"?"selected":""} onClick={()=>setForm(f=>({...f,depth:"focused"}))}>Focused · 24 Qs</button><button type="button" className={form.depth==="comprehensive"?"selected":""} onClick={()=>setForm(f=>({...f,depth:"comprehensive"}))}>Comprehensive · 36 Qs</button></div><small className="small-muted">Free-tier providers may return a shorter starter pack; expand it by topic afterward.</small></div><button className="primary-btn generate-btn" disabled={pending} type="submit">{pending?<><LoaderCircle size={18} className="spin"/> Researching…</>:<><WandSparkles size={18}/> Build my interview plan <ArrowRight size={17}/></>}</button></div>
-        <button className="secondary-btn" type="button" disabled={pending} onClick={createSelfGuided}>Create a self-guided plan</button>
-        {pending&&<div className="progress-note"><span className="pulse-loader"/><div><strong>Building your research-backed preparation</strong><p>{["Searching public company and job sources…","Checking relevant technical and hiring signals…","Preparing contextual interview questions…","Assembling practice questions and study plan…"][queryStage]}</p></div></div>}
+        <div className="two-fields"><label>Expected interview format<select value={form.interviewStyle||'mixed'} onChange={e=>setForm(f=>({...f,interviewStyle:e.target.value as Profile['interviewStyle']}))}>{INTERVIEW_STYLES.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></label><label>Research depth<select value={form.depth} onChange={e=>setForm(f=>({...f,depth:e.target.value as Profile["depth"]}))}><option value="focused">Focused · up to 24 questions</option><option value="comprehensive">Comprehensive · up to 36 questions</option></select></label></div>
+         </div>
+        </details>
+        <div className="pc-plan-actions">{planModes.map((mode,index)=>{
+         const researching=mode==="research";
+         return <div key={mode}>
+          <button className={index===0?"primary-btn":"secondary-btn"} type="submit" value={mode} disabled={pending||resumeLoading||(researching&&api?.configured===false)}>
+           {researching?<>{pending?<LoaderCircle size={17} className="spin" aria-hidden="true"/>:<Globe2 size={17} aria-hidden="true"/>} Research the company</>:<>Create a free plan <ArrowRight size={16} aria-hidden="true"/></>}
+          </button>
+          <p>{researching?
+           api?.configured===false?"Company research is unavailable right now.":api?.authEnabled&&!session?"Sign in to add public sources to your plan.":"Add findings and links from public sources."
+           :"Start right away with role-based practice."}</p>
+         </div>;
+        })}</div>
+        {pending&&<div className="pc-plan-progress" role="status">Building your plan with public research. You can keep this tab open while it runs.</div>}
        </form>
       </section>
-      <aside className="side-column"><section className="panel process-panel"><div className="section-kicker">02 / YOUR OUTPUT</div><h3>Everything in one workspace.</h3><p>A complete, personalized preparation kit—not just a list of AI-generated questions.</p><div className="output-steps">{[
-       [Globe2,"Company intelligence","Products, engineering, hiring insights & sources"],
-       [BookOpen,"Contextual question bank","Real-world scenarios with model answers"],
-       [Code2,"Live answer practice","Write, review and improve with AI feedback"],
-       [ClipboardCheck,"Timed mock assessment","Multiple choice, score and full answer key"],
-       [MessageCircleQuestion,"Questions for your panel","Thoughtful questions to ask the interviewer"],
-       [CalendarDays,"Personal study roadmap","A realistic seven-day preparation plan"],
-      ].map(([Icon,name,desc],i)=>{const C=Icon as typeof Globe2;return <div className="output-step" key={i}><span><C size={18}/></span><div><strong>{name as string}</strong><small>{desc as string}</small></div><Check size={15}/></div>;})}</div></section>
-      <section className="demo-prompt"><div className="demo-icon"><Play size={18}/></div><div><strong>Explore before connecting an API</strong><p>Open a sample workspace with realistic questions and a working mock test.</p><button onClick={loadDemo}>Explore interactive demo <ArrowRight size={15}/></button></div></section>
-      <section className="safety-note"><ShieldCheck size={19}/><span>Research findings link to public sources. Unverified interview questions are labeled as practice—not leaked company questions.</span></section>
-
+      <aside className="panel pc-plan-sample">
+       <span className="pc-workspace-icon"><Play size={18} aria-hidden="true"/></span>
+       <h2>See an example</h2>
+       <p>Try a sample roadmap, a practice question, and a mock interview.</p>
+       <button className="text-action" type="button" onClick={loadDemo}>Open sample plan <ArrowRight size={16}/></button>
       </aside>
      </div>
     </>}
 
     {showWorkspace&&active&&<>
-     <div className="workspace-heading"><div><div className="section-kicker"><span className="status-dot on"/> ACTIVE WORKSPACE · {fmtDate(active.createdAt)}</div><h1>{view==="overview"?`Ready for ${active.profile.company.replace(" (DEMO)","")}?`:TITLE[view]}</h1><p>{active.profile.role} <span className="dot-separator">·</span> {active.profile.level} <span className="dot-separator">·</span> {active.profile.stack.slice(0,5).join(" / ")||"Custom preparation"}</p></div><div className="heading-actions"><button className="secondary-btn" onClick={()=>DownloadText(`${active.profile.company.replace(/\W+/g,"_")}_Interview_Prep.md`,toMarkdown(active))}><FileDown size={17}/> Export packet</button><button className="secondary-btn small-secondary" onClick={()=>go("create")}><Plus size={17}/> New company</button></div></div>
+     <header className="workspace-heading pc-workspace-heading">
+      <div>
+       <h1>{view==="overview"?active.profile.company.replace(" (DEMO)",""):TITLE[view]}</h1>
+       <p>{active.profile.role}{view!=="overview"&&` at ${active.profile.company.replace(" (DEMO)","")}`}{active.profile.interviewDate&&` · Interview ${safeDate(active.profile.interviewDate)}`}</p>
+      </div>
+      {view==="overview"&&<button className="secondary-btn" onClick={()=>DownloadText(`${active.profile.company.replace(/\W+/g,"_")}_Interview_Prep.md`,toMarkdown(active))}><FileDown size={17}/> Export plan</button>}
+     </header>
      {view==="overview"&&<>
-      <section className="workspace-hero"><div><div className="eyebrow light"><Sparkles size={15}/> YOUR INTERVIEW BRIEFING</div><h2>From research to <em>ready.</em></h2><p>{active.data.overview}</p><div className="workspace-hero-actions"><button onClick={()=>go("practice")} className="light-primary"><Play size={16}/> Start practicing <ArrowRight size={16}/></button><button className="hero-secondary" onClick={()=>go("research")}>Explore research <ArrowUpRight size={16}/></button></div></div><div className="hero-stat-card"><span>PREPARED FOR</span><strong>{active.profile.company.replace(" (DEMO)","")}</strong><small>{safeDate(active.profile.interviewDate)}</small><div className="hero-stat-line"/><div className="hero-mini-stat"><span>{active.data.questions.length}</span><small>interview scenarios</small></div><div className="hero-mini-stat"><span>{active.data.quiz.length}</span><small>mock questions</small></div></div></section>
-      <div className="stats-grid">{[
-       [BookOpen,active.data.questions.length,"Practice questions","Questions with real context"],
-       [CheckCircle2,answeredCount,"Topics mastered","Marked confident"],
-       [Globe2,active.research.sources.length,"Research sources","Public links gathered"],
-       [Target,tasksCount?Math.round(100*completedTasks/tasksCount)+"%":"0%","Study plan","Tasks completed"],
-      ].map(([Icon,num,label,desc],i)=>{const C=Icon as typeof Globe2;return <div className="stat-card" key={i}><span className={`stat-icon stat-${i}`}><C size={18}/></span><strong>{num as string|number}</strong><span className="stat-label">{label as string}</span><small>{desc as string}</small></div>;})}</div>
-      <div className="overview-grid"><section className="panel overview-findings"><div className="panel-title-row"><div><div className="section-kicker">COMPANY INTELLIGENCE</div><h3>What the research says</h3></div><button className="text-action" onClick={()=>go("research")}>View full report <ArrowRight size={16}/></button></div><div className="findings-list">{active.data.keyFindings.slice(0,6).map((point,i)=><div key={i}><span className="findings-num">{String(i+1).padStart(2,"0")}</span><p>{point}</p></div>)}</div>{!active.research.searchPerformed&&<div className="info-strip">{active.research.verification==='self-guided'?"This practice plan is based on your inputs. Company research has not been run.":"This sample workspace contains illustrative practice."}</div>}{active.research.verification==='limited-provider'&&<div className="info-strip">This provider did not return source annotations. The research is preliminary; check each cited URL manually before relying on it.</div>}</section>
-      <section className="panel focus-card"><div className="section-kicker">TOP PREPARATION AREAS</div><h3>Where to focus</h3><div className="focus-bars">{active.data.techSignals.slice(0,5).map((s,i)=><div key={i}><div><strong>{s}</strong><span>{i<2?"Priority":"Relevant"}</span></div><div className="fake-meter"><span style={{width:`${94-i*13}%`}}/></div></div>)}</div><p className="footnote">Illustrative focus order, not an employer-provided interview weighting.</p><button className="outline-wide" onClick={()=>go("bank")}>Browse all questions <ArrowRight size={15}/></button></section></div>
-      <div className="quick-grid">{[
-       ["Company report","Read the evidence, tech signals and unknowns.",Globe2,"research"],
-       ["Question library","Study answers grounded in workplace scenarios.",BookOpen,"bank"],
-       ["Practice with feedback","Answer aloud or in writing and get evaluated.",BrainCircuit,"practice"],
-       ["Timed mock interview","See where you stand under timed conditions.",Timer,"mock"],
-      ].map(([label,desc,Icon,to],i)=>{const C=Icon as typeof Globe2;return <button className="quick-card" key={i} onClick={()=>go(to as View)}><span><C size={20}/></span><strong>{label as string}</strong><p>{desc as string}</p><ArrowUpRight className="quick-arrow" size={19}/></button>;})}</div>
+      <section className="pc-next-card" aria-labelledby="workspace-next-title">
+       <div>
+        <span className="pc-next-label">{nextTopic?"Up next":"Your roadmap"}</span>
+        <h2 id="workspace-next-title">{nextTopic?.title||(roadmapProgress.total?"Your study topics are complete":"Plan your next study session")}</h2>
+        {nextTopic&&<p>Day {nextDay?.day} · {nextTopic.minutes} min</p>}
+        <button className="primary-btn" onClick={()=>go(!nextTopic&&canRehearse?"voice":"plan")}>
+         {!nextTopic&&canRehearse?"Start a mock interview":"Open my roadmap"} <ArrowRight size={17}/>
+        </button>
+       </div>
+       <div className="pc-next-progress">
+        <strong>Roadmap progress</strong>
+        <p>{roadmapProgress.done} of {roadmapProgress.total} topics done</p>
+        <progress aria-label="Roadmap progress" max={roadmapProgress.total||1} value={roadmapProgress.done}/>
+       </div>
+      </section>
+      <div className="pc-workspace-actions" aria-label="Ways to practice" role="group">
+       <button className="panel pc-workspace-action" type="button" onClick={()=>go("practice")}>
+        <span className="pc-workspace-icon"><BookOpen size={19} aria-hidden="true"/></span>
+        <span><strong>Practice answers</strong><small>Write an answer and get feedback.</small></span><ArrowRight size={17} aria-hidden="true"/>
+       </button>
+       <button className="panel pc-workspace-action" type="button" onClick={()=>go("voice")}>
+        <span className="pc-workspace-icon"><BrainCircuit size={19} aria-hidden="true"/></span>
+        <span><strong>Try a mock interview</strong><small>Rehearse out loud with optional résumé context.</small></span><ArrowRight size={17} aria-hidden="true"/>
+       </button>
+      </div>
+      <div className="overview-grid pc-workspace-brief">
+       <section className="panel overview-findings">
+        <div className="panel-title-row"><h2>{active.research.searchPerformed?"Company brief":"Plan details"}</h2><button className="text-action" onClick={()=>go("research")}>{active.research.searchPerformed?"Read research":"View company notes"} <ArrowRight size={16} aria-hidden="true"/></button></div>
+        <p>{active.data.overview}</p>
+        {active.data.keyFindings.length>0&&<ul>{active.data.keyFindings.slice(0,3).map((point,i)=><li key={i}>{point}</li>)}</ul>}
+        {!active.research.searchPerformed&&active.research.verification!=='self-guided'&&<p className="pc-brief-note">This sample workspace uses example questions.</p>}
+        {active.research.verification==='limited-provider'&&<p className="pc-brief-note">This is preliminary research. Check the linked sources before relying on it.</p>}
+       </section>
+       {active.data.techSignals.length>0&&<section className="panel focus-card">
+        <h2>Practice topics</h2>
+        <ul>{active.data.techSignals.slice(0,5).map((topic,i)=><li key={i}>{topic}</li>)}</ul>
+        <button className="text-action" onClick={()=>go("bank")}>Browse questions <ArrowRight size={16}/></button>
+       </section>}
+      </div>
      </>}
 
      {view==="research"&&<div className="research-grid"><div className="panel research-main"><div className="panel-title-row"><div><div className="section-kicker">PUBLIC-WEB RESEARCH · {fmtDate(active.research.searchedAt)}</div><h2>Company intelligence briefing</h2></div><Pill tone={active.research.verification==='source-linked'?"green":"amber"}>{active.research.verification==='source-linked'?"Citation-backed research":active.research.verification==='limited-provider'?"Unverified link list":active.research.verification==='self-guided'?"Self-guided plan":"Sample / unverified"}</Pill></div><div className="research-callout"><ShieldCheck size={19}/><p>Links and interview reports are surfaced from public information. If a claim is not supported by a visible source, treat it as a research lead rather than a confirmed fact.</p></div>{active.research.verification==='limited-provider'&&<div className="info-strip">This lower-cost provider returns URLs as text, not validated provider citation annotations. Treat the report as preliminary research and check each source yourself. No question is labeled as previously asked.</div>}
@@ -601,7 +674,7 @@ function AccountStudio({account}:{account:StudioAccount}){
      <section className="panel settings-card"><h3>Export & recover</h3><p>Download your complete prep packets or back up all saved workspaces. Exports may contain your personal notes.</p><div className="settings-buttons"><button className="secondary-btn" onClick={()=>DownloadText("prepstudio_backup.json",JSON.stringify(workspaces,null,2),"application/json")}><ArrowDownToLine size={16}/> Export all data</button><button className="secondary-btn" onClick={()=>importRef.current?.click()}><UploadCloud size={16}/> Import backup</button><input ref={importRef} style={{display:"none"}} type="file" accept=".json,application/json" onChange={e=>{const file=e.target.files?.[0];if(file)importWorkspaces(file);e.target.value="";}}/></div></section>
      {active&&<section className="panel settings-card danger-card"><h3>Danger zone</h3><p>Permanently delete the current workspace and its practice history.</p><button className="danger-btn" onClick={deleteCurrent}><Trash2 size={16}/> Delete {active.profile.company}</button></section>}</div><aside className="panel privacy-side"><ShieldCheck size={28}/><h3>Your data, your control.</h3><p>Company research uses publicly available information. Questions, answers, and your background may be sent to the configured AI provider when you request generation or feedback.</p><p>If Supabase is enabled, workspaces are saved with per-user row-level access policies. Without it, data stays in your browser.</p><small>No real interviews or employer hiring decisions are accessed. Generated questions are practice unless explicitly sourced.</small></aside></div>}
 
-   </main><footer className="footer"><span><Brand compact/> Prep Studio <span className="footer-dot">·</span> Research smarter. Interview stronger.</span><span><a href="/privacy">Privacy</a> <span className="footer-dot">·</span> <a href="/terms">Terms</a> <span className="footer-dot">·</span> Not affiliated with employers</span></footer>
+   </main><footer className="footer"><span><Brand compact/> Prep Studio</span><span><a href="/privacy">Privacy</a> <span className="footer-dot">·</span> <a href="/terms">Terms</a> <span className="footer-dot">·</span> Independent of employers</span></footer>
   </div>
   {toast&&<div role="status" className="toast"><CheckCircle2 size={17}/>{toast}<button onClick={()=>setToast("")} aria-label="Dismiss notification"><X size={14}/></button></div>}
   {authModal}

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
 const file=p=>fs.readFileSync(path.join(root,p),'utf8');
 const check=(path,snippets)=>{const src=file(path);for(const word of snippets)assert(src.includes(word),`${path}: missing ${word}`);};
-check('components/PrepPlanBuilder.tsx',['Create my section','Generate topic questions','Custom mock test','questions:[...w.data.questions,q]','Time left','YOUR MOCK REVIEW']);
+check('components/PrepPlanBuilder.tsx',['Save round','Generate questions','Timed mock','questions:[...w.data.questions,q]','Time left','YOUR MOCK REVIEW']);
 check('components/CodingStudio.tsx',['rride-topic-builder','/api/code/challenge','pro:custom-tickets','LiveCodingCoach','Submit tests','Run code']);
 check('app/api/code/challenge/route.ts',['authorize(request)','checkLimit(auth.identifier,\'feedback\',request)','sampleOutput','Run code']);
 check('app/api/code/run/route.ts',["body.taskId==='freeform'&&mode==='custom'", "if(!task)return respondError('AI-generated tickets support Run code only"]);

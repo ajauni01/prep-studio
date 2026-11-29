@@ -1,12 +1,18 @@
-const fs = require('fs'); const assert = require('assert');
-const base = process.cwd();
-const o = fs.readFileSync(base+'/components/OnboardingExperience.tsx','utf8');
-const s = fs.readFileSync(base+'/components/Studio.tsx','utf8');
-const g = fs.readFileSync(base+'/app/api/generate/route.ts','utf8');
-for(const step of ['welcome','tour','exercise','survey','review'])assert(o.includes(`"${step}"`),`Missing ${step} stage`);
-for(const x of ['Skip tour','Try a question for your role','No signup needed','company','role','spokenMock','panelQuestions','onPrepare','onExploreDemo','onSignIn','onboarding-profile'])assert(o.toLowerCase().includes(x.toLowerCase()),`Missing ${x}`);
-assert(o.includes('answer===1'), 'Demo answer validation missing');
-assert(s.includes('OnboardingExperience')&&s.includes('completeOnboarding'),'Onboarding not integrated in Studio');
-assert(g.includes('preferences.panelQuestions')&&g.includes('questionSplit'),'AI generation does not account for onboarding preferences');
-assert(o.includes('onPrepare(profile)') && s.includes('setForm(p)'), 'The review must carry the profile into the workspace');
-console.log('PASS: onboarding stages, free practice, survey preferences, and review-to-workspace handoff');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const read = file => fs.readFileSync(file, 'utf8');
+const onboarding = read('components/OnboardingExperience.tsx');
+const studio = read('components/Studio.tsx');
+const generation = read('app/api/generate/route.ts');
+
+for (const stage of ['welcome', 'tour', 'exercise', 'survey', 'review']) {
+  assert(onboarding.includes(`"${stage}"`), `Missing ${stage} stage`);
+}
+for (const label of ['Skip tour', 'No signup needed', 'Company name', 'Job title', 'spokenMock', 'panelQuestions', 'onExploreDemo', 'onSignIn', 'onboarding-profile']) {
+  assert(onboarding.includes(label), `Missing ${label}`);
+}
+assert(onboarding.includes('answer === 1'), 'The sample still distinguishes correct and incorrect answers.');
+assert(onboarding.includes('onPrepare(profile, "free")') && studio.includes('createSelfGuided(p)'), 'Review starts a free plan without repeating setup.');
+assert(onboarding.includes('onPrepare(profile, "research")') && studio.includes('setForm(p)'), 'Research carries the reviewed profile into workspace creation.');
+assert(generation.includes('preferences.panelQuestions') && generation.includes('questionSplit'), 'Generation follows practice preferences.');
+console.log('PASS: welcome, sample question, concise setup, and the free and research review actions.');
