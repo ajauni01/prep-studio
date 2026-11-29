@@ -5,6 +5,7 @@ import './ide.css';
 import './builder.css';
 import './roadmap.css';
 import './role-practice.css';
+import './welcome-theme.css';
 
 const rawSite=process.env.NEXT_PUBLIC_SITE_URL;
 const publicSite=rawSite&&/^https:\/\/[^\s]+$/.test(rawSite)&&!rawSite.includes('your-project')?rawSite.replace(/\/$/,''):undefined;

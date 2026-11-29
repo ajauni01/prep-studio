@@ -1,13 +1,25 @@
 "use client";
 
-import {useEffect, useState} from "react";
-import {ArrowLeft,ArrowRight,AudioLines,BookOpen,BriefcaseBusiness,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Code2,MessageCircleQuestion,Mic,ShieldCheck,Terminal,X} from "lucide-react";
+import {useEffect, useLayoutEffect, useState} from "react";
+import {ArrowLeft,ArrowRight,AudioLines,BookOpen,BriefcaseBusiness,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Code2,MessageCircleQuestion,Mic,Moon,ShieldCheck,Sun,Terminal,X} from "lucide-react";
 import type {PrepPreferences, Profile} from "@/lib/types";
 import {initialProfile,STACK_SUGGESTIONS} from "@/lib/types";
 import {ROLE_FAMILIES,inferRoleFamily,roleFamilyDetails} from "@/lib/role-families";
 import RolePractice from "./RolePractice";
 
 type Stage="welcome"|"tour"|"exercise"|"survey"|"review";
+type Theme = "light" | "dark";
+const THEME_KEY = "prep-studio:theme";
+const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
+
+function savedTheme(): Theme | null {
+ try {
+  const value = window.localStorage.getItem(THEME_KEY);
+  if (value === "light" || value === "dark") return value;
+ } catch { /* Browser storage may be unavailable. */ }
+ return null;
+}
+
 type Props={
   accountKey:string;signal:AbortSignal;signedIn:boolean;email?:string;authReady:boolean;
   onSignIn:()=>void;onExploreDemo:()=>void;onPrepare:(profile:Profile)=>void;onLater:()=>void;
@@ -34,6 +46,30 @@ const TRACKS:{id:keyof PrepPreferences;name:string;sub:string;icon:typeof Code2}
 
 export default function OnboardingExperience({accountKey,signal,signedIn,email,authReady,onSignIn,onExploreDemo,onPrepare,onLater}:Props){
  const [stage,setStage]=useState<Stage>("welcome");
+ const [preference, setPreference] = useState<Theme | null>(null);
+ const [systemDark, setSystemDark] = useState(false);
+ const dark = preference === null ? systemDark : preference === "dark";
+ const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
+ useLayoutEffect(() => {
+  const media = window.matchMedia(DARK_MODE_QUERY);
+  const syncSystem = () => setSystemDark(media.matches);
+  const syncPreference = (event: StorageEvent) => {
+   if (event.key === THEME_KEY || event.key === null) setPreference(savedTheme());
+  };
+  setPreference(savedTheme());
+  syncSystem();
+  media.addEventListener("change", syncSystem);
+  window.addEventListener("storage", syncPreference);
+  return () => {
+   media.removeEventListener("change", syncSystem);
+   window.removeEventListener("storage", syncPreference);
+  };
+ }, []);
+ function toggleTheme() {
+  const next = dark ? "light" : "dark";
+  setPreference(next);
+  try { window.localStorage.setItem(THEME_KEY, next); } catch { /* The current view still uses the selection. */ }
+ }
  const [tour,setTour]=useState(0);
  const [answer,setAnswer]=useState<number|null>(null);
  const [profile,setProfile]=useState<Profile>({...initialProfile,preferences:{...DEFAULT_PREFS}});
@@ -68,13 +104,16 @@ export default function OnboardingExperience({accountKey,signal,signedIn,email,a
  };
  const currentIndex=STAGES.indexOf(stage);
  const enabledTracks=TRACKS.filter(t=>profile.preferences?.[t.id]??true);
- return <div className="rr-onboarding">
+ return <div className="rr-onboarding" data-theme={dark ? "dark" : "light"}>
    <header className="rr-head">
     <button className="rr-logo" onClick={()=>step("welcome")} aria-label="Prep Studio home"><span className="rr-logo-mark">p<span>.</span></span><span>prep</span><small>studio</small></button>
     <nav className="rr-head-actions" aria-label="Welcome navigation">
       <button onClick={()=>step("tour")}>How it works</button>
       <button onClick={()=>step("exercise")}>Free practice</button>
-      {signedIn?<span className="rr-signed"><CheckCircle2 size={15}/>{email?.split("@")[0]||"Signed in"}</span>:<button className="rr-signin" onClick={onSignIn}>{authReady?"Sign in":"Sign-in setup"}<ArrowRight size={14}/></button>}
+      <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={toggleTheme}>
+       {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
+      </button>
+      {signedIn?<span className="rr-signed"><CheckCircle2 size={15}/><span>{email?.split("@")[0]||"Signed in"}</span></span>:<button className="rr-signin" onClick={onSignIn}>{authReady?"Sign in":"Sign-in setup"}<ArrowRight size={14}/></button>}
     </nav>
    </header>
    {stage!=="welcome"&&<div className="rr-steps" aria-label="Setup progress"><button className="rr-back-link" onClick={()=>step(stage==="tour"?"welcome":stage==="exercise"?"tour":stage==="survey"?"exercise":"survey")}><ArrowLeft size={15}/> Back</button><div className="rr-step-track">{["Discover","Try","Personalize","Review"].map((name,i)=><span key={name} className={i===currentIndex-1?"is-now":i<currentIndex-1?"is-done":""}><i/>{name}</span>)}</div><small>{STEP_NAMES[stage]}</small></div>}

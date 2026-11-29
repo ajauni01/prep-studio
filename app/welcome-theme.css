@@ -1,0 +1,129 @@
+.rr-head-actions .rr-theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #d8d9d3;
+  border-radius: 8px;
+  color: #454e47;
+}
+
+.rr-head-actions .rr-theme-toggle:hover { background: #eeefeb; }
+.rr-signed { min-width: 0; }
+.rr-signed svg { flex: none; }
+.rr-signed span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 600px) {
+  .rr-head-actions { min-width: 0; margin-left: 8px; }
+  .rr-head-actions button { flex-shrink: 0; }
+}
+
+@media (max-width: 380px) {
+  .rr-head-actions { gap: 6px; }
+  .rr-head-actions .rr-signin { padding-inline: 8px; }
+}
+
+@media screen {
+  /* The account dialog and supporting content are siblings of onboarding. */
+  body:has(.rr-onboarding[data-theme="dark"]) {
+    color-scheme: dark;
+    --welcome-page: #191d1b;
+    --welcome-card: #232925;
+    --welcome-raised: #2d3530;
+    --welcome-line: #48534b;
+    --welcome-text: #f2f3ed;
+    --welcome-muted: #b4beb5;
+    --welcome-accent: #f09b77;
+    --welcome-green: #9ad2ae;
+    --line: var(--welcome-line);
+    background: var(--welcome-page);
+    color: var(--welcome-text);
+
+    .pc-seo-content .section-kicker { color: var(--welcome-accent); }
+    .modal, .google-auth-btn, .modal .secondary-btn {
+      background: var(--welcome-card);
+      border-color: var(--welcome-line);
+      color: var(--welcome-text);
+    }
+    .modal :is(.brand-lockup, .brand-bright) { color: var(--welcome-text); }
+    .modal :is(p, .modal-close) { color: var(--welcome-muted); }
+    .google-auth-btn:hover { background: var(--welcome-raised); }
+  }
+
+  .rr-onboarding[data-theme="dark"] {
+    background: var(--welcome-page);
+    color: var(--welcome-text);
+
+    :is(.rr-head, .rr-foot, .rr-window-bar, .rr-window-side, .rr-bottom-rule,
+        .rr-tour-item, .rr-tour-panel-top, .rr-tour-panel-foot, .rr-exercise-meta,
+        .rr-exercise-footer, .rr-advanced, .rr-plan-summary, .rr-plan-summary > div,
+        .rr-plan-features, .rr-answer-options button > span) { border-color: var(--welcome-line); }
+
+    :is(.rr-window, .rr-window-key, .rr-tour-panel, .rr-exercise-card, .rr-answer-options button,
+        .rr-form-sheet, .rr-track-sheet, .rr-tracks button, .rr-unlock-card, .role-practice-card) {
+      background: var(--welcome-card);
+      border-color: var(--welcome-line);
+      color: var(--welcome-text);
+    }
+    :is(.rr-window-bar, .rr-window-side, .rr-situation, .rr-tour-list-items > div,
+        .rr-stack-entry button, .rr-stack-tags button, .rr-side-link.chosen) {
+      background: var(--welcome-raised);
+      border-color: var(--welcome-line);
+      color: var(--welcome-text);
+    }
+    :is(.rr-survey, .role-practice-card) :is(input, select, textarea) {
+      background: var(--welcome-page);
+      border-color: var(--welcome-line);
+      color: var(--welcome-text);
+    }
+    :is(p, .rr-logo small, .rr-head-actions button, .rr-btn-text, .rr-back-link, .rr-google-inline,
+        .rr-welcome-proof, .rr-side-title, .rr-side-link, .rr-window-side-bottom, .rr-window-key,
+        .rr-bottom-rule, .rr-steps, .rr-tour-item, .rr-tour-num, .rr-tour-panel-foot,
+        .rr-demo-caption, .rr-exercise-meta, .rr-exercise-footer, .rr-plan-access, .rr-foot,
+        .rr-foot a, .rr-foot button, .rr-tracks button small) { color: var(--welcome-muted); }
+    :is(.rr-logo, .rr-side-link.chosen, .rr-tour-item.active, .rr-situation strong,
+        .rr-step-track > span.is-now, .rr-survey label, .rr-tracks button > span,
+        .rr-plan-features > div) { color: var(--welcome-text); }
+    :is(h1 em, .rr-overline, .rr-quiet-link, .rr-mini-category, .rr-demo-tag, .rr-free-link,
+        .rr-advanced-trigger, .rr-sheet-heading > span, .rr-survey label strong,
+        .rr-tour-item.active > span, .rr-tour-item.active svg, .rr-answer-feedback button,
+        .rr-head-actions button:hover, .rr-foot a:hover, .rr-foot button:hover) { color: var(--welcome-accent); }
+    :is(.rr-signed, .rr-welcome-proof svg, .rr-window-result, .rr-plan-features svg,
+        .rr-tour-list-items svg, .rr-step-track > span.is-done,
+        .rr-unlock-card-head span:last-child) { color: var(--welcome-green); }
+
+    :is(.rr-btn-outline, .rr-head-actions .rr-theme-toggle) {
+      border-color: var(--welcome-line);
+      color: var(--welcome-text);
+    }
+    :is(.rr-btn-outline:hover, .rr-head-actions .rr-theme-toggle:hover, .rr-answer-options button:hover) {
+      background: var(--welcome-raised);
+      border-color: var(--welcome-muted);
+    }
+    :is(.rr-head-actions .rr-signin, .rr-btn-primary, .rr-logo-mark) {
+      background: var(--welcome-text);
+      color: var(--welcome-page);
+      border-color: var(--welcome-text);
+    }
+    :is(.rr-head-actions .rr-signin:hover, .rr-btn-primary:hover) {
+      background: #d7dfd7;
+      color: var(--welcome-page);
+    }
+    .rr-logo-mark span { color: #ac4f32; }
+    .rr-code-box { background: #151917; }
+    .rr-form-divider { background: var(--welcome-line); }
+    :is(.rr-answer-options button.selected, .rr-answer-feedback, .rr-error) {
+      background: #3b2b25;
+      border-color: var(--welcome-accent);
+      color: var(--welcome-accent);
+    }
+    :is(.rr-stack-tags button.selected, .rr-tracks button.enabled, .rr-answer-feedback.right) {
+      background: #24372c;
+      border-color: #587c63;
+      color: var(--welcome-green);
+    }
+    :focus-visible { outline: 2px solid var(--welcome-accent); outline-offset: 2px; }
+  }
+}
