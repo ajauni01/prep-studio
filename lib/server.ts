@@ -20,7 +20,7 @@ export function cleanProfile(value: unknown): Profile | null {
   if (company.length < 2 || role.length < 2) return null;
   const allowed = ["Intern","Junior","Mid-level","Senior","Staff / Lead"];
   return {
-    company, role, roleFamily:isRoleFamily(x.roleFamily)?x.roleFamily:inferRoleFamily(role), questionStyle: x.questionStyle==="short" || x.questionStyle==="scenario"?x.questionStyle:"mixed", interviewStyle: INTERVIEW_STYLES.find(t=>t.value===x.interviewStyle)?.value||"mixed", companyUrl:str("companyUrl",250),jobUrl:str("jobUrl",400),
+    candidateName:str("candidateName",80),company, role, roleFamily:isRoleFamily(x.roleFamily)?x.roleFamily:inferRoleFamily(role), questionStyle: x.questionStyle==="short" || x.questionStyle==="scenario"?x.questionStyle:"mixed", interviewStyle: INTERVIEW_STYLES.find(t=>t.value===x.interviewStyle)?.value||"mixed", companyUrl:str("companyUrl",250),jobUrl:str("jobUrl",400),
     level: (allowed.includes(str("level",30)) ? str("level",30) : "Junior") as Profile["level"],
     stack: Array.isArray(x.stack) ? x.stack.filter((s):s is string=> typeof s === "string").slice(0,18).map(s=>s.slice(0,45)) : [],
     jobDescription:str("jobDescription",9000), background:str("background",4500),

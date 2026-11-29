@@ -8,6 +8,7 @@ export type RoleLevel = "Intern" | "Junior" | "Mid-level" | "Senior" | "Staff / 
 export interface PrepPreferences { technical:boolean; behavioral:boolean; spokenMock:boolean; panelQuestions:boolean; }
 
 export interface Profile {
+  candidateName?: string;
   company: string;
   role: string;
   roleFamily?: RoleFamilyId;
@@ -135,11 +136,24 @@ export interface Feedback {
 }
 export interface VoiceAttempt {
  id:string;
- mode:"technical"|"behavioral"|"ask";
+ mode:MockInterviewMode;
  questionId:string;
  prompt:string;
  answer:string;
  createdAt:string;
+ score?:number;
+ feedbackSummary?:string;
+}
+export type MockInterviewMode="technical"|"behavioral"|"ask"|"introduction"|"coding";
+export interface MockInterviewSession {
+ id:string;
+ runId:string;
+ mode:MockInterviewMode;
+ planType?:"standard"|"cram";
+ stageIndex?:number;
+ startedAt:string;
+ endedAt:string;
+ status:"completed"|"interrupted";
  score?:number;
  feedbackSummary?:string;
 }
@@ -165,13 +179,15 @@ export interface PrepWorkspace {
   answers: Record<string,string>;
   feedbacks: Record<string,Feedback>;
   voiceAttempts?: VoiceAttempt[];
+  mockInterviewSessions?: MockInterviewSession[];
+  companyInsightInteractions?: string[];
   sections?: PrepSection[];
   roadmaps?: Record<string, Roadmap>;
   activeRoadmapId?: string;
   quizAttempt?: { answers:Record<string,number>; score:number; finishedAt:string; elapsedSeconds:number };
 }
 export const initialProfile: Profile = {
-  company:"", role:"", roleFamily:"custom", questionStyle:"mixed", interviewStyle:"mixed", companyUrl:"", jobUrl:"", level:"Junior", stack:[],
+  candidateName:"", company:"", role:"", roleFamily:"custom", questionStyle:"mixed", interviewStyle:"mixed", companyUrl:"", jobUrl:"", level:"Junior", stack:[],
   jobDescription:"", background:"", interviewDate:"", depth:"focused"
 };
 export const CATEGORIES: Category[] = ["technical", "behavioral", "coding", "system_design"];

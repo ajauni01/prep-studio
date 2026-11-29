@@ -13,6 +13,10 @@ check('app/api/code/run/route.ts',["body.taskId==='freeform'&&mode==='custom'", 
 check('components/LiveCodingCoach.tsx',['AudioContext','getUserMedia','new WebSocket','contextUpdate','getChannelData','realtimeInput','mute']);
 check('app/api/voice/live-token/route.ts',['authorize(request)',"checkLimit(auth.identifier,'audio',request)",'auth_tokens','uses:1','liveConnectConstraints']);
 check('components/VoiceInterview.tsx',['LiveCodingCoach','Live interviewer conversation']);
+check('components/VoiceInterview.tsx',['reviewLiveSession','mockInterviewSessions','feedbackSummary']);
+check('components/VoiceInterview.tsx',['Start full mock','Round-by-round results','resumableMockRun','stageIndex']);
+check('components/LiveCodingCoach.tsx',['onSessionEnd','sessionRef','stop(\'completed\')']);
+check('components/Studio.tsx',['onClickCapture={trackCompanyInsight}','companyInsightInteractions']);
 check('app/api/questions/expand/route.ts',["confidence:'role-aligned practice'",'Never present invented interview questions']);
 check('lib/tavily-research.ts',['search_depth','include_answer: false','auditTavilyCompanySources']);
 check('app/api/generate/route.ts',['writeCompactPack','limitedPack: true']);

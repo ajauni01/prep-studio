@@ -5,7 +5,7 @@ const ts=require('typescript');
 const root=path.resolve(__dirname,'..'),read=(p)=>fs.readFileSync(path.join(root,p),'utf8');
 // Evaluate TypeScript fixtures in memory with an explicit import map for project dependencies.
 function load(rel,imports={}){const f=path.join(root,rel);const js=ts.transpileModule(read(rel),{fileName:f,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;const m=new Module(f,module);m.filename=f;m.paths=module.paths;m.require=(id)=>imports[id]||require(id);m._compile(js,f);return m.exports;}
-const families=load('lib/role-families.ts');const rm=load('lib/roadmap.ts',{'./role-families':families});
+const families=load('lib/role-families.ts');const rm=load('lib/roadmap.ts',{'./role-families':families,'./company-links':load('lib/company-links.ts'),'./code-challenges':load('lib/code-challenges.ts'),'./sql-challenges':load('lib/sql-challenges.ts')});
 const studies=[{day:1,focus:'Introduction',tasks:['Review SQL joins','Review React hooks','Review C# dependency injection','Review ArcGIS coordinate systems','Review cloud permissions']}];
 const questions=[{topic:'SQL joins',question:'Build a reporting query',category:'technical',confidence:'role-aligned practice'},
  {topic:'ArcGIS coordinate systems',question:'Fix a map projection issue',category:'technical',confidence:'role-aligned practice'}];

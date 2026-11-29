@@ -10,6 +10,12 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
 4. Run `npm run check:supabase`, then run `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000`. To test sign-in, configure the [Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) for your Supabase project and set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`.
 5. Run `npm test`, `npm run typecheck`, `npm run build` and `npm audit --omit=dev --audit-level=high` before pushing changes.
 
+## Creating and using a plan
+
+Creating a plan requires the company website, job posting URL, job description, and an uploaded résumé. A candidate name for the mock interviewer is optional. New plans open on the roadmap; the workspace navigation provides Roadmap, Technical Questions, Behavioral Questions, Coding Practice, Mock Interview, and Company Intelligence. **My Dashboard** remains available from the top bar to switch plans or review the overview.
+
+The roadmap defaults to **7 Days** and also offers 1-day Cram Mode, 3-day, 14-day, and 1-month plans. Each duration shows recommended technical, behavioral, and coding question targets; you can generate more questions or coding problems at any duration. Switching plans preserves your questions, answers, coding work, and mock-interview history. Cram Mode includes adjustable study time, prioritized topics, and a five-stage audio mock interview with a Judge0 coding round.
+
 ## Hosted setup
 
 1. Create or select a Supabase project. In its **Connect** dialog, copy the project API URL and publishable key to `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local`. Prep Studio uses Supabase Auth and the Data API to access Postgres under the signed-in user's session. [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)

@@ -21,9 +21,15 @@ assert(onboarding.includes('prepare("free")') && studio.includes('setForm(p)') &
 assert(onboarding.includes('prepare("research")') && studio.includes('setResearchFirst(mode==="research")'), 'Research carries the reviewed profile and selected mode into workspace creation.');
 assert.match(studio, /<input name="jobUrl" type="url" required/);
 assert.match(studio, /<input name="companyUrl" type="url" required/);
+assert.match(studio, /Job description \(required\)<textarea[^>]+minLength=\{30\} required/);
 assert(studio.includes('Upload your résumé before creating a plan.'), 'Both plan creation paths require an imported résumé.');
 assert(studio.includes('className="topbar-dashboard"'), 'Saved plans expose a My Dashboard navigation control.');
 assert(studio.includes('Import plan to My Dashboard') && studio.includes('setBrowserPlan(null)'), 'Browser-only plans are explicitly recoverable after sign-in.');
 assert(studio.includes('className="icon-btn theme-toggle"'), 'The theme control remains available in the workspace.');
+for (const label of ['Technical Questions', 'Behavioral Questions', 'Coding Practice', 'Mock Interview', 'Company Intelligence']) {
+  assert(studio.includes(label), `Missing workspace destination: ${label}`);
+}
+assert(studio.includes('setActiveId(w.id);go("plan")'), 'New plans open directly to their roadmap.');
+assert(generation.includes('jobDescription.trim().length < 30'), 'The API enforces the required job description.');
 assert(generation.includes('preferences.panelQuestions') && generation.includes('questionSplit'), 'Generation follows practice preferences.');
-console.log('PASS: onboarding handoff, required plan inputs, and persistent dashboard/theme navigation.');
+console.log('PASS: onboarding handoff, required plan inputs, roadmap-first navigation, and persistent dashboard/theme navigation.');

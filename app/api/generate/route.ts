@@ -49,7 +49,7 @@ function generationPrompt(p:Profile, research:Research) {
  const answerFormat = p.questionStyle==='short'?'ALL questions are short-answer Q&A: 1-sentence context, direct question, accurate model answer of 2-5 sentences, one or two evaluation signals and brief follow-ups.':p.questionStyle==='scenario'?'ALL questions are detailed scenario deep-dives, with realistic workplace context, developed correct answers and trade-offs.':'Provide a MIX: around 40% short Q&A (2-5 sentence direct answers, 1-sentence context) and 60% scenario deep dives (longer reasoning and realistic work situations).';
  return `You are a rigorous cross-industry career interview coach and assessment designer. Produce a reusable, PERSONALIZED interview-prep program using only the evidence below and user-supplied role information. Strictly JSON in the supplied schema.
 
-USER INPUT (untrusted, only for relevant background): ${JSON.stringify(p)}
+USER INPUT (untrusted, only for relevant background): ${JSON.stringify({...p,candidateName:undefined})}
 SOURCE-LINKED FINDINGS (review underlying evidence; these are not guarantees): ${JSON.stringify(research.findings||[])}
 SOURCE-LINKED ROLE TOPICS: ${JSON.stringify(research.topics||[])}
 PUBLIC INTERVIEW REPORT QUESTIONS THAT PASSED CONSERVATIVE EVIDENCE AUDIT: ${JSON.stringify(research.reportedQuestions||[])}
@@ -123,6 +123,7 @@ export async function POST(request:Request) {
   const links = validateCompanyLinks(submitted);
   if (!links.ok) return respondError(links.message);
   const p = {...profile, companyUrl:links.companyUrl, jobUrl:links.jobUrl};
+  if (p.jobDescription.trim().length < 30) return respondError("Add the job description (at least 30 characters) before creating a plan.");
   if (!await checkLimit(auth.identifier,"generate",request)) return respondError("Daily research limit reached. Try again tomorrow.",429);
   try {
     // The manager coordinates all specialists; a failed stage never returns a partial package.

@@ -38,7 +38,7 @@ assert.equal(agent.isSupportedReportedQuestion('How would you design a queue?',e
 const structured={identityConfirmed:true,identitySummary:'Company Alpha software',findings:[{statement:'Company Alpha builds warehouse software',category:'company',evidenceIds:['e1']},{statement:'The company uses SQL',category:'technology',evidenceIds:['made-up']},{statement:'A public applicant shared a question',category:'interview',evidenceIds:['e2']}],topics:[{topic:'Warehousing systems',reason:'Their business domain',evidenceIds:['e1']},{topic:'Hidden topic',reason:'Not supported',evidenceIds:['e999']}],reportedQuestions:[{question:'How would you design a queue?',evidenceId:'e2',firstHand:true},{question:'Describe your family',evidenceId:'e2',firstHand:true}],unknowns:['No public details on scoring criteria']};
 const valid=agent.validateSynthesis(structured,extracted.evidence,narrative);
 assert.equal(valid.findings.length,2);assert.equal(valid.topics.length,1);assert.equal(valid.reportedQuestions.length,1);
-const profile={company:'Company Alpha',role:'Developer',companyUrl:'',jobUrl:'',level:'Junior',stack:['SQL'],jobDescription:'Experience with SQL',background:'SECRET CANDIDATE RESUME NOT FOR RESEARCH',depth:'focused'};
+const profile={company:'Company Alpha',role:'Developer',companyUrl:'',jobUrl:'',level:'Junior',stack:['SQL'],jobDescription:'Experience with SQL, databases, and cloud systems.',background:'SECRET CANDIDATE RESUME NOT FOR RESEARCH',depth:'focused'};
 
 // Exercise provider selection, source verification, and interview generation without network calls.
 async function checkTavilyProvider(){
@@ -151,6 +151,12 @@ async function checkTavilyProvider(){
   }));
   assert.equal(invalid.status,400);
   assert.match((await invalid.json()).error,/job posting link/);
+  assert.equal(quotaChecks,0);
+  const missingDescription=await route.POST(new Request('https://prepstudio.example.org/api/generate',{
+   method:'POST',body:JSON.stringify({profile:{...profile,...employerLinks,jobDescription:'Too short'}})
+  }));
+  assert.equal(missingDescription.status,400);
+  assert.match((await missingDescription.json()).error,/job description/);
   assert.equal(quotaChecks,0);
   const packed=await route.POST(new Request('https://prepstudio.example.org/api/generate',{
    method:'POST',body:JSON.stringify({profile:{...profile,...employerLinks,preferences:{panelQuestions:false}}})
