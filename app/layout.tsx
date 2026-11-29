@@ -19,6 +19,7 @@ export const metadata:Metadata={
   robots:{index:!!publicSite,follow:!!publicSite},
 };
 
+/** Set the shared document language and wrap every route with the global styles above. */
 export default function RootLayout({children}:Readonly<{children:React.ReactNode}>){
  return <html lang="en"><body>{children}</body></html>;
 }

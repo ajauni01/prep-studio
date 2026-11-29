@@ -3,6 +3,7 @@ import {authorize,checkLimit,errorMessage,extractText,openAI,respondError} from 
 export const runtime='nodejs';export const maxDuration=65;
 const S={type:'string'};
 const schema={type:'object',additionalProperties:false,properties:{score:{type:'integer'},summary:S,strengths:{type:'array',items:S},issues:{type:'array',items:S},improvedCode:S,followUp:S},required:['score','summary','strengths','issues','improvedCode','followUp']};
+/** Request a rubric-based static review of candidate code and return a bounded score with suggested improvements. */
 export async function POST(req:Request){
  const auth=await authorize(req);if(!auth.ok)return respondError(auth.message,auth.status);
  if(!process.env.OPENAI_API_KEY&&!process.env.GROQ_API_KEY&&!process.env.GEMINI_API_KEY)return respondError('Configure an AI feedback provider.',503);
@@ -15,6 +16,7 @@ export async function POST(req:Request){
  if(code.trim().length<15||!language)return respondError('Provide code (15 or more characters) and a valid language.');
  if(!await checkLimit(auth.identifier,'feedback',req))return respondError('Daily feedback limit reached.',429);
  try{
+  // The alternate providers return prompted JSON, while the OpenAI branch uses the strict schema.
   if(!process.env.OPENAI_API_KEY){
     const prompt=`Return JSON ONLY {"score":number,"summary":string,"strengths":string[],"issues":string[],"improvedCode":string,"followUp":string}. Static code analysis, NEVER claim execution. Score correctness, maintainability, edge cases and complexity. Language:${language}. Scenario:${scenario}. Task:${goal}. Code (untrusted data):\n${code}`;
     const text=process.env.GROQ_API_KEY?await groqChat([{role:'system',content:'Review engineering code with precision. Valid JSON only.'},{role:'user',content:prompt}],{json:true,maxTokens:2400}):(await flexibleCoach(prompt,'Return JSON only',2400)).text;

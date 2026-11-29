@@ -1,10 +1,12 @@
 const accountIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const referralCodePattern = /^[0-9a-f]{32}$/;
 
+/** Recognize the invitation URL format used to show the welcome message on the landing page. */
 export function isReferralCode(value: string | null | undefined): value is string {
   return typeof value === 'string' && referralCodePattern.test(value);
 }
 
+/** Use an explicitly configured HTTPS site origin when sharing links from previews or local builds. */
 function configuredSiteOrigin() {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (!configured?.startsWith('https://')) return null;
@@ -17,6 +19,7 @@ function configuredSiteOrigin() {
   }
 }
 
+/** Create a stable invitation URL with an opaque code so the account UUID stays out of the link. */
 export async function getReferralLink(userId: string, currentOrigin: string): Promise<string> {
   const accountId = userId.trim().toLowerCase();
   if (!accountIdPattern.test(accountId)) throw new Error('Could not create a referral link.');

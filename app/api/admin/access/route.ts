@@ -1,7 +1,7 @@
 import {verifiedRole,noStore} from '@/lib/roles';
 import {isAdminRole} from '@/lib/account-roles';
 export const runtime='nodejs';
-/** Compatibility endpoint for UI admin navigation: authorization is still checked at every admin API. */
+/** Provide a compatibility check for admin navigation. Each admin API verifies access independently. */
 export async function GET(request:Request){
  try{
   const identity=await verifiedRole(request);

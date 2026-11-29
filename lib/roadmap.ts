@@ -21,15 +21,21 @@ export const INTERVIEW_STYLES:{value:InterviewStyle;label:string}[]=[
  {value:'behavioral',label:'Behavioral / STAR'},
  {value:'scenario',label:'Case study / scenarios'},
 ];
+/** Key saved plans by kind, duration, and interview format so their progress stays separate. */
 export const roadmapKey=(kind:RoadmapKind,days:number,style:InterviewStyle)=>`${kind}:${days}:${style}`;
+/** Create a new topic ID in the browser, including contexts without randomUUID support. */
 const uid=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():`rm-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** Normalize comparison text while keeping letters and numbers from any language. */
 const normalize=(s:string)=>s.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,' ');
 const STOP=new Set('a an and the or of by for with from to into in on at through build learn review prepare practice complete explain compare using use basic basics key core how what why concepts questions interview company employer technical behavioral scenario project role task fundamental fundamentals exercise day'.split(' '));
+/** Extract the distinct topic words used for evidence matching. Common study vocabulary is excluded. */
 const terms=(text:string)=>[...new Set(normalize(text).split(/\s+/).filter(w=>w.length>=2&&!STOP.has(w)))];
+/** Count distinct topic words that also appear in the supplied evidence or profile text. */
 function overlap(title:string,reference:string){
  const titleTerms=terms(title),hay=new Set(terms(reference));
  return titleTerms.filter(w=>hay.has(w)).length;
 }
+/** Give format-specific practice a ranking boost alongside its evidence score. */
 const styleWeight=(s:string,style:InterviewStyle)=>{
  const t=s.toLowerCase();
  if(style==='behavioral')return /behavio|star|communicat|team|lead|conflict|story|stakeholder|project|collaborat|feedback|motivat/.test(t)?7:0;
@@ -38,7 +44,9 @@ const styleWeight=(s:string,style:InterviewStyle)=>{
  if(style==='technical')return /technical|architecture|system|database|sql|net|security|gis|cloud|framework|api|network|workflow/.test(t)?5:0;
  return 0;
 };
+/** Assign a display category and time-budget input to topics that have only a text description. */
 const categoryOf=(s:string)=>/behavio|star|communicat|lead|conflict|collaborat/i.test(s)?'behavioral':/code|debug|sql|program|implement|algorithm|api/i.test(s)?'coding':/scenario|trade.off|incident|case|troubleshoot/i.test(s)?'scenario':'technical';
+/** Normalize HTTPS source links and omit invalid links from roadmap evidence. */
 const validHttp=(value:string|undefined)=>{if(!value)return undefined;try{const u=new URL(value);return u.protocol==='https:'?u.href:undefined;}catch{return undefined;}};
 
 /** Evidence summary for the learner. Never equate a company's general technical stack with a confirmed interview question. */
@@ -51,6 +59,7 @@ export function roadmapEvidence(workspace:PrepWorkspace){
   signals:backed?(data.techSignals||[]).slice(0,6):[],reportedQuestions:reported.length,
   evidenceAvailable:!!profile.jobDescription?.trim()||backed};
 }
+/** Select the strongest available evidence for a topic and explain the resulting ranking to the learner. */
 function evidenceFor(title:string,workspace:PrepWorkspace,matchedQuestion?:Question){
  const {profile,research,data}=workspace;
  const hasResearch=!!research?.searchPerformed&&!!research.sources?.length&&research.verification!=='limited-provider';
@@ -81,13 +90,14 @@ function evidenceFor(title:string,workspace:PrepWorkspace,matchedQuestion?:Quest
   reason:'Role-aligned preparation based on the question bank and interview format; not confirmed by employer sources.'};
 }
 
-/** Company-sensitive local ranking; source data must come from this workspace, never a hard-coded company profile. */
+/** Rank this workspace's study tasks and questions using source evidence and the selected format, then distribute them across a bounded schedule. */
 export function makeRoadmap(workspace:PrepWorkspace,totalDays:number,interviewStyle:InterviewStyle='mixed',kind:RoadmapKind='recommended'):Roadmap{
  const days=Math.min(30,Math.max(1,Math.round(totalDays)||7));
  const {profile,data}=workspace;
  type Candidate={title:string;day:number;focus:string;category:string;question?:Question};
  const base:Candidate[]=(data.studyPlan||[]).flatMap((d:StudyDay)=>d.tasks.map(t=>({title:t,day:d.day,focus:d.focus||d.title,category:categoryOf(t)})));
  const seen=new Set<string>();
+ // Preserve the first copy of each task so formatting variants cannot crowd out distinct topics.
  const candidates=base.filter(x=>{const k=normalize(x.title);if(!k||seen.has(k))return false;seen.add(k);return true;});
  // Even short roadmaps compare company-relevant question topics with the original generic seven-day tasks.
  const questionTopics:Candidate[]=(data.questions||[]).filter((q:Question)=>q.topic&&q.question).map(q=>({
@@ -103,6 +113,7 @@ export function makeRoadmap(workspace:PrepWorkspace,totalDays:number,interviewSt
  .sort((a,b)=>((b.evidence.score*2+b.style)-(a.evidence.score*2+a.style))||a.x.day-b.x.day||a.i-b.i)
  .slice(0,limit);
  const result:RoadmapDay[]=Array.from({length:days},(_,i)=>({day:i+1,title:days===1?'Interview day essentials':`Day ${i+1}`,focus:'Role-relevant preparation',items:[]}));
+ // Spread the ranked topics over the schedule, keeping higher-priority topics on earlier days.
  ranked.forEach(({x,evidence},i)=>{
   const idx=Math.min(days-1,Math.floor(i*days/ranked.length));
   result[idx].items.push({id:uid(),title:x.title.slice(0,400),minutes:x.category==='behavioral'?20:x.category==='coding'?40:25,
@@ -120,16 +131,20 @@ export function makeRoadmap(workspace:PrepWorkspace,totalDays:number,interviewSt
  return {id:roadmapKey(kind,days,interviewStyle),kind,totalDays:days,interviewStyle,title,days:result,updatedAt:new Date().toISOString(),
   source:roadmapEvidence(workspace).evidenceAvailable?'company-specific adaptation':'research-based adaptation'};
 }
+/** Append a personal topic to the selected day and tag it so AI updates preserve it. */
 export function addRoadmapTopic(plan:Roadmap,day:number,title:string):Roadmap{
  const clean=title.trim().slice(0,400);if(!clean)return plan;
  return {...plan,updatedAt:new Date().toISOString(),days:plan.days.map(d=>d.day===day?{...d,items:[...d.items,
   {id:uid(),title:clean,minutes:25,category:'custom',completed:false,origin:'added',reason:'Added to your personal study plan.',evidenceType:'custom'}]}:d)};
 }
+/** Aggregate completion counts and estimated study time for the progress display. */
 export function countRoadmap(plan:Roadmap){const items=plan.days.flatMap(d=>d.items);return {done:items.filter(t=>t.completed).length,total:items.length,minutes:items.reduce((n,i)=>n+i.minutes,0)};}
+/** Merge revised suggestions by day while preserving personal topics and progress on matching suggestions. */
 export function mergeRefinedDays(current:Roadmap,refined:{title:string;focus:string;tasks:string[]}[]):Roadmap{
  const days=current.days.map((d,i)=>{
   const next=refined[i];if(!next)return d;
   const oldMap=new Map(d.items.filter(x=>x.origin==='suggested').map(x=>[normalize(x.title),x]));
+  // Reuse the previous ID and completion flag when a suggestion's normalized title matches.
   const items=next.tasks.slice(0,8).map(t=>{
    const prior=oldMap.get(normalize(t));return {...(prior||{id:uid(),minutes:25,category:categoryOf(t),completed:false,origin:'suggested' as const,
      reason:'AI-proposed topic for this employer and interview format; verify against the research briefing.',evidenceType:'role practice' as EvidenceType}),title:t.slice(0,400)};

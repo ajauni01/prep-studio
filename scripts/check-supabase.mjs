@@ -9,6 +9,7 @@ const schemaChecks = [
   ['signed-in quota function', '/rest/v1/rpc/consume_my_prep_studio_daily_limit?p_kind=generate&p_limit=0'],
 ];
 
+// Make an anonymous request with the publishable key, a bounded wait, and redirects disabled.
 async function get({ url, key }, path) {
   try {
     return await fetch(`${url}${path}`, {
@@ -21,6 +22,7 @@ async function get({ url, key }, path) {
   }
 }
 
+// Check that an exposed Data API object denies anonymous access and report missing migrations separately.
 async function checkSchema(config, [label, path]) {
   const response = await get(config, path);
   const body = await response.json().catch(() => null);
@@ -35,6 +37,7 @@ async function checkSchema(config, [label, path]) {
 }
 
 try {
+  // Load the project environment before checking Auth and the expected Data API objects.
   for (const name of ['.env.local', '.env']) {
     const file = new URL(`../${name}`, import.meta.url);
     if (existsSync(file)) loadEnvFile(file);

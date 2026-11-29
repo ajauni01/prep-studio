@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('fs'),assert=require('assert'),root=process.cwd();
+// Read project files used to verify editor behavior and its matching API and CSS contracts.
 const get=p=>fs.readFileSync(`${root}/${p}`,'utf8');
 const ide=get('components/CodingStudio.tsx'),css=get('app/ide.css'),api=get('app/api/code/run/route.ts'),layout=get('app/layout.tsx');
 for(const feature of ['rride-workspace','rride-resizer','rride-console','rride-focus','rride-runbar','rride-test-case','rride-timer','rride-hint','rride-challenge-select','rride-ai-pane','rride-sql-table'])assert(ide.includes(feature),`Missing IDE feature ${feature}`);

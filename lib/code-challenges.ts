@@ -5,6 +5,7 @@ export const PRACTICE_TRACKS: {id:PracticeTrack;label:string;description:string;
  {id:'dotnet',label:'.NET / C#',description:'Code-focused .NET interview practice: C# fundamentals, LINQ, interfaces, DI and error handling.',example:'Implement an interface, use LINQ, validate data'},
  {id:'dsa',label:'Data structures & algorithms',description:'Classic algorithmic interview problems, with attention to correctness, edge cases and complexity.',example:'Hash maps, arrays, stacks and sets'}
 ];
+/** Check an input against the supported track IDs before using it to select coding exercises. */
 export function isPracticeTrack(value:unknown):value is PracticeTrack {return PRACTICE_TRACKS.some(track=>track.id===value);}
 
 export type JudgeChallenge = {id:string;track:PracticeTrack;language:RunLanguage;title:string;scenario:string;goal:string;starter:string;hint:string;samples:{input:string;output:string}[]};

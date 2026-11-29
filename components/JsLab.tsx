@@ -5,6 +5,8 @@ import { CODE_LABS, type CodeCase } from "@/lib/labs";
 import type { PrepWorkspace } from "@/lib/types";
 
 type Result={pass:boolean;expected:unknown;actual?:unknown;error?:string;note?:string};
+// The worker resolves the exercise function once, then clones each case's arguments before calling it.
+// It compares JSON-normalized results so each case ends with a pass, a mismatch, or a reported error.
 const workerCode = `
   self.fetch = () => { throw new Error('Network unavailable in code lab'); };
   self.XMLHttpRequest = undefined;
@@ -28,6 +30,7 @@ const workerCode = `
     } catch(err){self.postMessage({ok:false,error:String(err)});}
   };
 `;
+/** Runs short JavaScript exercises and records successful test runs on the workspace. */
 export default function JsLab({active,onChange}:{active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void}){
  const [taskId,setTaskId]=useState(CODE_LABS[0].id);
  const [running,setRunning]=useState(false);
@@ -35,13 +38,18 @@ export default function JsLab({active,onChange}:{active:PrepWorkspace;onChange:(
  const [error,setError]=useState("");
  const [showSolution,setShowSolution]=useState(false);
  const workerRef=useRef<Worker|null>(null);
+ // Resolve the selected exercise and fall back to the first one if the selection is unavailable.
  const task=useMemo(()=>CODE_LABS.find(t=>t.id===taskId)||CODE_LABS[0],[taskId]);
  const key=`lab:${task.id}`;
  const code=active.answers[key]??task.starter;
  const codeKey=`lab-complete:${task.id}`;
+ // Save the draft under the current exercise key without affecting other exercises.
  const saveCode=(value:string)=>onChange(w=>({...w,answers:{...w.answers,[key]:value}}));
+ // Terminate an active worker when the exercise view unmounts.
  useEffect(()=>()=>{workerRef.current?.terminate();},[]);
+ // Stop the previous test run and reset the visible output before showing another exercise.
  const switchTask=(id:string)=>{workerRef.current?.terminate();setTaskId(id);setResults(null);setError("");setShowSolution(false);setRunning(false);};
+ // Start a fresh worker for one test run and impose a two-second execution limit.
  const run=()=>{
   workerRef.current?.terminate();setRunning(true);setResults(null);setError("");
   const blob=new Blob([workerCode],{type:"text/javascript"});
@@ -49,13 +57,16 @@ export default function JsLab({active,onChange}:{active:PrepWorkspace;onChange:(
   let w:Worker;
   try{w=new Worker(url);}catch{URL.revokeObjectURL(url);setError("This browser blocks Web Workers.");setRunning(false);return;}
   workerRef.current=w;
+  // Stop and release an unresponsive worker so a stalled test does not leave the editor busy.
   const timeout=setTimeout(()=>{w.terminate();URL.revokeObjectURL(url);setError("Execution stopped after 2 seconds. Check for infinite loops.");setRunning(false);},2000);
+  // Release the worker and record completion only when every returned test passed.
   w.onmessage=(event:MessageEvent<{ok:boolean;results?:Result[];error?:string}>)=>{
    clearTimeout(timeout);w.terminate();URL.revokeObjectURL(url);workerRef.current=null;setRunning(false);
    if(!event.data.ok){setError(event.data.error||"Execution failed");return;}
    const outcome=event.data.results||[];setResults(outcome);
    if(outcome.length&&outcome.every(t=>t.pass))onChange(p=>({...p,completed:{...p.completed,[codeKey]:true}}));
   };
+  // Release worker resources and report failures that prevented the test harness from responding.
   w.onerror=(event)=>{clearTimeout(timeout);w.terminate();URL.revokeObjectURL(url);workerRef.current=null;setRunning(false);setError(event.message||"Worker failed");};
   const name=task.signature.split("(")[0];
   w.postMessage({source:code,functionName:name,tests:task.tests satisfies CodeCase[]});

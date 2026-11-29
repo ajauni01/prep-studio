@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react';
 import Link from 'next/link';
 
+/** Renders policy pages with a shared heading, navigation, and optional support address. */
 export default function LegalLayout({title,updated,children}:{title:string;updated:string;children:ReactNode}){
  const contact=process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
  return <main className="legal-shell">

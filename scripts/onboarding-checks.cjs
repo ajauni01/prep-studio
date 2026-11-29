@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+// Read the pages and generation route that share the onboarding handoff contract.
 const read = file => fs.readFileSync(file, 'utf8');
 const onboarding = read('components/OnboardingExperience.tsx');
 const studio = read('components/Studio.tsx');

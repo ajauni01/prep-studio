@@ -14,9 +14,11 @@ export type TavilyMemo = Omit<SourcedMemo, 'evidence'> & {
 };
 
 const string = { type: 'string' };
+/** Require the supplied properties and reject extra fields in the audit response. */
 const object = (properties: Record<string, unknown>) => ({
   type: 'object', additionalProperties: false, properties, required: Object.keys(properties)
 });
+/** Reuse the supplied item schema for each element of an audit result array. */
 const list = (items: Record<string, unknown>) => ({ type: 'array', items });
 const findingsCategories = ['company', 'role', 'technology', 'culture', 'interview', 'recent-news'] as const;
 const auditSchema = object({
@@ -26,10 +28,12 @@ const auditSchema = object({
   reportedQuestions: list(object({ evidenceId: string, question: string }))
 });
 
+/** Clean a company or job title for use in a short search query while retaining meaningful punctuation. */
 function searchPhrase(value: string) {
   return value.replace(/[^\p{L}\p{N}\s&.+#-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
 }
 
+/** Request a small batch of public excerpts with the supplied deadline and check the provider response shape. */
 async function search(query: string, key: string, timeout: AbortSignal): Promise<unknown[]> {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
@@ -46,6 +50,7 @@ async function search(query: string, key: string, timeout: AbortSignal): Promise
   return payload.results.slice(0, 3);
 }
 
+/** Gather separate employer, role, and interview excerpts under one shared search deadline. */
 export async function searchTavilyCompanySources(profile: Profile): Promise<TavilyMemo> {
   const key = process.env.TAVILY_API_KEY;
   if (!key) throw new AIRequestError('Tavily is not configured.');
@@ -65,6 +70,7 @@ export async function searchTavilyCompanySources(profile: Profile): Promise<Tavi
   const results = await Promise.all(queries.map(query => search(query, key, signal)));
   const evidence: Passage[] = [];
   const seen = new Set<string>();
+  // Keep the query group attached to each excerpt because the auditor applies different evidence rules by group.
   for (const [idx, records] of results.entries()) {
     for (const record of records) {
       if (!record || typeof record !== 'object') continue;
@@ -84,9 +90,12 @@ export async function searchTavilyCompanySources(profile: Profile): Promise<Tavi
   return { employer, role, employerHost, evidence, searchedAt: new Date().toISOString(), narrative: '', sources: [], citations: [] };
 }
 
+/** Normalize equivalent Unicode and punctuation so evidence checks can compare phrases consistently. */
 const phrase = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Compare complete words in normalized text to avoid matching partial names or role terms. */
 const includesPhrase = (value: string, term: string) => !!term && ` ${phrase(value)} `.includes(` ${term} `);
 
+/** Check whether an employer passage came from the supplied domain or a hostname matching the company name. */
 function identityAnchor(passage: Passage, memo: TavilyMemo) {
   if (passage.group !== 'employer') return false;
   const hostname = new URL(passage.url).hostname.replace(/^www\./, '');
@@ -95,6 +104,7 @@ function identityAnchor(passage: Passage, memo: TavilyMemo) {
   return hostname.split('.').some(part => part.replace(/-/g, '') === brand);
 }
 
+/** Accept only a contiguous excerpt quote within the length limits and on word boundaries. */
 function exactQuote(value: unknown, passage: Passage, minLength: number) {
   if (typeof value !== 'string') return '';
   const quote = value.trim();
@@ -107,6 +117,7 @@ function exactQuote(value: unknown, passage: Passage, minLength: number) {
   return quote;
 }
 
+/** Ask Groq to select evidence, then independently check the employer, role, quotes, and interview reports. */
 export async function auditTavilyCompanySources(memo: TavilyMemo, chat = groqChat): Promise<Research> {
   const evidenceForModel = memo.evidence.map(({ id, title, excerpt, group }) => ({ id, title, excerpt, group }));
   const text = await chat([
@@ -123,12 +134,15 @@ export async function auditTavilyCompanySources(memo: TavilyMemo, chat = groqCha
   const employer = phrase(memo.employer).replace(/^(the )| (inc|llc|corp|ltd|plc)$/g, '');
   const titleWords = phrase(memo.role).split(' ').filter(word => word.length >= 3 && !['the', 'and', 'senior', 'junior', 'lead'].includes(word));
   const byId = new Map(memo.evidence.map(passage => [passage.id, passage]));
+  // Resolve model output only against excerpts supplied in this memo.
   const passageFor = (item: unknown) => {
     if (!item || typeof item !== 'object') return undefined;
     const id = (item as { evidenceId?: unknown }).evidenceId;
     return typeof id === 'string' ? byId.get(id) : undefined;
   };
+  // Titles can supply employer context that the selected excerpt omits.
   const namesEmployer = (passage: Passage) => includesPhrase(`${passage.title} ${passage.excerpt}`, employer);
+  // Role evidence must come from the role search and mention both the employer and a relevant title.
   const eligibleRolePassage = (passage: Passage) => passage.group === 'role' && namesEmployer(passage)
     && (includesPhrase(`${passage.title} ${passage.excerpt}`, phrase(memo.role)) || titleWords.some(word => includesPhrase(passage.title, word)));
 
@@ -180,6 +194,7 @@ export async function auditTavilyCompanySources(memo: TavilyMemo, chat = groqCha
     .map(({ id, url, title, excerpt, kind }) => ({ id, url, title, excerpt, kind }));
   const sources = [...new Map(evidence.map(({ url, title }) => [url, { url, title, publisher: new URL(url).hostname }])).values()];
   let narrative = 'Excerpts from public sources. Open each source for context.';
+  // Build the narrative and citation ranges together so the UI can link each finding's source marker.
   const citations = findings.map(finding => {
     const passage = byId.get(finding.evidenceIds[0])!;
     narrative += `\n\n${finding.statement} `;

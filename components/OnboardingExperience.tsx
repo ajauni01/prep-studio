@@ -49,6 +49,7 @@ const TRACKS: { id: keyof PrepPreferences; name: string; icon: typeof Code2 }[] 
   { id: "panelQuestions", name: "Questions for the interviewer", icon: MessageCircleQuestion },
 ];
 
+/** Read a valid theme override, leaving system appearance in charge when no override is stored. */
 function savedTheme(): Theme | null {
   try {
     const value = localStorage.getItem(THEME_KEY);
@@ -59,6 +60,7 @@ function savedTheme(): Theme | null {
   return null;
 }
 
+/** Guide visitors through the product example and role setup while keeping the draft scoped to the active account. */
 export default function OnboardingExperience({ accountKey, signal, signedIn, accountMenu, authReady, onSignIn, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
   const [stage, setStage] = useState<Stage>("welcome");
   const [history, setHistory] = useState<Stage[]>([]);
@@ -77,9 +79,12 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
   const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
   const enabledTracks = TRACKS.filter(track => profile.preferences?.[track.id] ?? true);
 
+  // Resolve the theme before painting and keep it in sync with system preferences and other tabs.
   useLayoutEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
+    /** Refresh the system preference used when the visitor has no saved theme override. */
     const syncSystem = () => setSystemDark(media.matches);
+    /** Read the override again when another tab changes it or clears storage. */
     const syncPreference = (event: StorageEvent) => {
       if (event.key === THEME_KEY || event.key === null) setPreference(savedTheme());
     };
@@ -93,6 +98,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     };
   }, []);
 
+  // Restore the account's draft, including saved sessions that used the old review stage name.
   useEffect(() => {
     try {
       const stored = localStorage.getItem("roleready:onboarding-stage:" + accountKey);
@@ -116,10 +122,12 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     setLoaded(true);
   }, [accountKey]);
 
+  // A well-formed referral code enables the welcome message without changing the setup flow.
   useEffect(() => {
     setInvited(isReferralCode(new URLSearchParams(window.location.search).get("ref")));
   }, []);
 
+  // Wait for restoration to finish before saving so the defaults do not overwrite a draft.
   useEffect(() => {
     if (!loaded || signal.aborted) return;
     try {
@@ -130,6 +138,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     }
   }, [accountKey, loaded, profile, signal, stage]);
 
+  // Move keyboard focus and scroll after React has mounted the requested stage or landing section.
   useLayoutEffect(() => {
     const id = destination.current;
     if (!id) return;
@@ -140,6 +149,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     else target?.scrollIntoView();
   }, [stage]);
 
+  /** Advance to a stage, remembering its predecessor and the next keyboard focus target. */
   function step(next: Stage, target = "main") {
     if (stage === next) return;
     if (stage === "welcome" && ["#free-practice", "#how-it-works"].includes(window.location.hash)) {
@@ -151,6 +161,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     setStage(next);
   }
 
+  /** Restore the previous stage, with predictable defaults if the draft was reloaded. */
   function goBack() {
     destination.current = "main";
     setValidation("");
@@ -158,24 +169,28 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     setHistory(previous => previous.slice(0, -1));
   }
 
+  /** Mount the landing page before navigating to its section while preserving modified link clicks. */
   function openLandingSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
     if (stage === "welcome" || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     step("welcome", id);
   }
 
+  /** Switch to an explicit light or dark choice and save it for future visits when possible. */
   function toggleTheme() {
     const next = dark ? "light" : "dark";
     setPreference(next);
     try { localStorage.setItem(THEME_KEY, next); } catch { /* Keep the current selection for this visit. */ }
   }
 
+  /** Normalize a skill entry and append it once while keeping the list at 18 items or fewer. */
   function addTech(raw: string) {
     const value = raw.trim().replace(/,$/, "");
     if (value) setProfile(previous => ({ ...previous, stack: [...new Set([...previous.stack, value])].slice(0, 18) }));
     setStackEntry("");
   }
 
+  /** Toggle one practice type while preserving the other selections and filling in missing defaults. */
   function toggleTrack(id: keyof PrepPreferences) {
     setProfile(previous => ({
       ...previous,
@@ -183,6 +198,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     }));
   }
 
+  /** Validate the required interview details and enabled practice types before showing the review. */
   function finalize(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const company = profile.company.trim();
@@ -257,6 +273,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
           </ol>
         </section>
         <RolePractice onStart={family => {
+          // Carry the scenario's career field into setup so the skill suggestions stay relevant.
           setProfile(previous => ({ ...previous, roleFamily: family }));
           step("survey");
         }}/>
@@ -338,6 +355,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
                 </select></label>
               </div>
               <label>Job posting link<input type="url" value={profile.jobUrl} maxLength={400} placeholder="https://company.com/careers" onInvalid={event => {
+                // Open the optional section so the browser can focus and explain the invalid URL.
                 const details = event.currentTarget.closest("details");
                 if (details) details.open = true;
               }} onChange={event => setProfile(previous => ({ ...previous, jobUrl: event.target.value }))}/></label>

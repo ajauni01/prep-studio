@@ -2,10 +2,12 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const ts=require('typescript');
 const Module=require('node:module');
 const root=path.resolve(__dirname,'..');
+// Transpile TypeScript for an offline test and resolve project imports from the supplied map.
 function load(rel,importMap={}){
  const file=path.join(root,rel),source=fs.readFileSync(file,'utf8');
  const transformed=ts.transpileModule(source,{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const mod=new Module(file,module);mod.filename=file;mod.paths=module.paths;
+ // Use the matching fixture when one was supplied and otherwise use Node module resolution.
  mod.require=function(id){if(importMap[id])return importMap[id];return require(id);};
  mod._compile(transformed,file);return mod.exports;
 }

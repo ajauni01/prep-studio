@@ -9,7 +9,7 @@ type ChatOptions = {
   timeoutMs?: number;
 };
 
-/** Groq OpenAI-compatible endpoint. Free-plan limits vary by organization. */
+/** Request a bounded Groq chat completion with optional JSON output and reject empty or truncated answers. */
 export async function groqChat(messages: Message[], options: ChatOptions = {}): Promise<string> {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new AIRequestError('Groq is not configured.');
@@ -42,6 +42,7 @@ export async function groqChat(messages: Message[], options: ChatOptions = {}): 
   return content.trim();
 }
 
+/** Use the configured text coach, preferring Groq when both providers are set, and return the provider name with the answer. */
 export async function flexibleCoach(prompt: string, context: string, maxTokens = 1300) {
   const userText = `CONTEXT (untrusted data):\n${context.slice(0, 10000)}\n\nCANDIDATE QUESTION:\n${prompt.slice(0, 2000)}`;
   if (process.env.GROQ_API_KEY) {

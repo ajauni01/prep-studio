@@ -11,7 +11,11 @@ import LiveCodingCoach from '@/components/LiveCodingCoach';
 import VisualConceptGuide from '@/components/VisualConceptGuide';
 import type {PrepWorkspace} from '@/lib/types';
 
+// Load Monaco in the browser because it requires the DOM and editor workers.
+// The loading callback keeps an editor-sized placeholder visible until Monaco is ready.
 const Editor=dynamic(()=>import('@monaco-editor/react'),{ssr:false,loading:()=> <div className="rride-editor-loading"><LoaderCircle size={18} className="spin"/> Loading code editor…</div>});
+// Load the React sandbox on demand so other practice modes do not initialize it.
+// The loading callback shows progress while the sandbox bundle downloads.
 const ReactPlayground=dynamic(()=>import('@/components/ReactPlayground'),{ssr:false,loading:()=> <div className="rride-editor-loading"><LoaderCircle size={18} className="spin"/> Loading React preview…</div>});
 type Tab='compiler'|'sql'|'react'|'javascript'|'qa';
 type ConsoleTab='results'|'input'|'review';
@@ -20,6 +24,7 @@ type Execution={mode:'custom'|'tests';passed?:number;total?:number;results?:Test
 type Review={score:number;summary:string;strengths:string[];issues:string[];improvedCode:string;followUp:string};
 type SqlOutput={columns:string[];values:(string|number|null)[][]};
 type CustomTicket={id:string;track:PracticeTrack;language:RunLanguage;title:string;scenario:string;goal:string;starter:string;hint:string;sampleInput:string;sampleOutput:string;explanation:string};
+/** Restores valid custom tickets, including the legacy single-ticket entry, and keeps the most recent twelve. */
 function readSavedTickets(answers:Record<string,string>):CustomTicket[]{
  try{
   const list=JSON.parse(answers['pro:custom-tickets']||'null');
@@ -29,11 +34,14 @@ function readSavedTickets(answers:Record<string,string>):CustomTicket[]{
 }
 
 
-// The SQL Worker is isolated from the main thread. Fresh seed every run; 4s hard timeout.
+// The worker loads the SQLite runtime, rebuilds the sample database, and returns the final result set.
+// The caller owns the worker's timeout and cleanup.
 const sqlWorkerCode=`self.onmessage=async ({data})=>{try{importScripts(data.base+'/sql-wasm.js');const SQL=await self.initSqlJs({locateFile:(f)=>data.base+'/'+f});const db=new SQL.Database();db.run(data.seed);const batches=db.exec(data.query);const last=batches[batches.length-1]||{columns:[],values:[]};self.postMessage({ok:true,columns:last.columns,values:last.values});db.close();}catch(error){self.postMessage({ok:false,error:String(error)});}};`;
 const SUITES:[Tab,string,string][]=[['compiler','Coding challenges','</>'],['sql','SQL playground','▤'],['react','React preview','◈'],['javascript','JS quick drills','JS'],['qa','Short Q&A','?']];
+// Format elapsed seconds for the practice timer.
 const displayTime=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 
+/** Hosts the coding, SQL, React, JavaScript, and short-answer practice modes for one workspace. */
 export default function CodingStudio({active,onChange,authHeaders}:{active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;authHeaders:()=>Promise<Record<string,string>>}){
  const [tab,setTab]=useState<Tab>('compiler');
  const [practiceTrack,setPracticeTrack]=useState<PracticeTrack>(()=>isPracticeTrack(active.answers['pro:practice-track'])?active.answers['pro:practice-track'] as PracticeTrack:'problem-solving');
@@ -90,22 +98,34 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
  const sampleCount=tab==='compiler'?challenge.samples.length:0;
  const trackTasks=JUDGE_CHALLENGES.filter(t=>t.track===practiceTrack);
  const savedCount=trackTasks.filter(t=>active.completed[`pro-solved:${t.id}`]).length;
+ // Update the current challenge draft in workspace state and refresh the save indicator.
  const setCode=useCallback((value:string)=>{changedRef.current=Date.now();setRecentSaved(true);onChange(w=>({...w,answers:{...w.answers,[key]:value}}));},[onChange,key]);
 
  useEffect(()=>{
+  // Check whether remote execution is configured, restore editor preferences, and release SQL workers on exit.
   fetch('/api/code/run',{cache:'no-store'}).then(x=>x.json()).then(x=>setCompilerReady(!!x.configured)).catch(()=>setCompilerReady(false));
   try{const n=Number(localStorage.getItem('roleready:code-split'));if(n>=25&&n<=65)setSplit(n);if(localStorage.getItem('roleready:code-theme')==='light')setTheme('light');}catch{}
   return()=>workerRef.current?.terminate();
  },[]);
+ // Restore the incoming workspace’s generated tickets and choose the first task in its saved practice track.
  useEffect(()=>{setCustomTickets(readSavedTickets(active.answers));const saved=active.answers['pro:practice-track'];const track=isPracticeTrack(saved)?saved:'problem-solving';setPracticeTrack(track);setTaskId(JUDGE_CHALLENGES.find(t=>t.track===track)?.id||JUDGE_CHALLENGES[0].id);},[active.id]);
+ // Advance the elapsed timer only while it is running.
  useEffect(()=>{if(!timerActive)return;const tick=setInterval(()=>setElapsed(x=>x+1),1000);return()=>clearInterval(tick);},[timerActive]);
+ // Clear the transient save indicator after the editor stops changing.
  useEffect(()=>{if(!recentSaved)return;const t=setTimeout(()=>setRecentSaved(false),1100);return()=>clearTimeout(t);},[recentSaved,code]);
+ // Bind the handler to the current tab and execution state. It handles focus-mode escape and run shortcuts.
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(!focus)return;if(e.key==='Escape'){setFocus(false);return;}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();if(tab==='compiler'&&compilerReady&&!running)void doRun(e.shiftKey?'tests':'custom');if(tab==='sql'&&!running)runSql();}};document.addEventListener('keydown',handler);return()=>document.removeEventListener('keydown',handler);});
 
+ // Reset console results, review, and open details when their previous task context no longer applies.
  const clearOutputs=()=>{setExecution(null);setSqlOutput(null);setSqlPass(null);setReview(null);setError('');setConsoleTab('results');setFeedbackOpen(null);setHintVisible(false);};
+ // Change the practice environment and discard its predecessor’s transient output.
  const switchTab=(next:Tab)=>{setTab(next);clearOutputs();};
+ // Select the track’s first built-in challenge, apply its language constraints, and save the selection.
  const changePracticeTrack=(track:PracticeTrack)=>{if(track===practiceTrack)return;setPracticeTrack(track);const first=JUDGE_CHALLENGES.find(t=>t.track===track);if(first){setTaskId(first.id);setStdin(first.samples[0]?.input||'');}clearOutputs();if(track==='dotnet')setCustomLanguage('csharp');onChange(w=>({...w,answers:{...w.answers,'pro:practice-track':track}}));};
+ // Select a challenge in the current environment, using its first example as compiler input where applicable.
  const switchTask=(id:string)=>{if(tab==='compiler'){setTaskId(id);setStdin(compilerTasks.find(t=>t.id===id)?.samples[0]?.input||'');}else if(tab==='sql')setSqlId(id);else if(tab==='react')setReactId(id);clearOutputs();};
+ // Request remote execution for one custom input or the built-in test suite.
+ // Generated tickets use custom-input mode and cannot earn built-in completion credit.
  const doRun=async(mode:'custom'|'tests')=>{
   if(running)return;
   setRunning(true);setError('');setExecution(null);setConsoleTab('results');
@@ -114,6 +134,8 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
    if(data.mode==='tests'&&data.total&&data.passed===data.total)onChange(w=>({...w,completed:{...w.completed,[`pro-solved:${taskId}`]:true}}));
   }catch(e){setError(e instanceof Error?e.message:'Execution failed');}finally{setRunning(false);}
  };
+ // Request a challenge for the selected topic and track, then open it and persist its starter draft.
+ // Save the current workspace's ticket list so generating a challenge keeps the other recent tickets.
  const generateTicket=async()=>{
   if(generatingTicket||customTopic.trim().length<3){setError('Enter a practice topic of at least 3 characters.');return;}
   setGeneratingTicket(true);setError('');
@@ -125,6 +147,7 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
    onChange(w=>({...w,answers:{...w.answers,'pro:custom-tickets':JSON.stringify([...readSavedTickets(w.answers),ticket].slice(-12)),[`pro:${ticket.id}`]:ticket.starter}}));
   }catch(e){setError(e instanceof Error?e.message:'Custom exercise generation failed.');setConsoleTab('results');}finally{setGeneratingTicket(false);}
  };
+ // Execute the query against a fresh seeded database in a browser worker and compare the result with the exercise.
  const runSql=()=>{
   if(running)return;
   workerRef.current?.terminate();setRunning(true);setError('');setSqlOutput(null);setSqlPass(null);setConsoleTab('results');
@@ -132,7 +155,9 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
   let worker:Worker;
   try{worker=new Worker(url);}catch{setRunning(false);setError('Web Workers are unavailable in this browser.');URL.revokeObjectURL(url);return;}
   workerRef.current=worker;
+  // Recover when the query does not return in time by terminating the worker and releasing its URL.
   const stop=setTimeout(()=>{worker.terminate();setError('SQL execution exceeded the 4-second limit.');setRunning(false);URL.revokeObjectURL(url);workerRef.current=null;},4000);
+  // Clean up a completed run, display the returned rows, and save successful completion.
   worker.onmessage=(e:MessageEvent<{ok:boolean;columns?:string[];values?:(string|number|null)[][];error?:string}>)=>{
    clearTimeout(stop);worker.terminate();URL.revokeObjectURL(url);workerRef.current=null;setRunning(false);
    if(!e.data.ok){setError(e.data.error||'SQL execution failed');return;}
@@ -140,19 +165,26 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
    const pass=JSON.stringify(out)===JSON.stringify(sql.expected);setSqlPass(pass);
    if(pass)onChange(w=>({...w,completed:{...w.completed,[`sql-solved:${sqlId}`]:true}}));
   };
+  // Clean up resources and show errors that prevented the worker from completing the query.
   worker.onerror=e=>{clearTimeout(stop);worker.terminate();URL.revokeObjectURL(url);workerRef.current=null;setRunning(false);setError(e.message||'SQL worker failed to load');};
   worker.postMessage({base:location.origin,seed:SQL_SEED,query:code});
  };
+ // Request static feedback on the current solution and display it separately from execution results.
  const askReview=async()=>{
   if(code.trim().length<15){setError('Write a solution first, then request a review.');return;}
   setReviewing(true);setReview(null);setError('');setConsoleTab('review');
   try{const response=await fetch('/api/code/review',{method:'POST',headers:await authHeaders(),body:JSON.stringify({language,scenario,goal,code})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Review failed');setReview(data.review);}
   catch(e){setError(e instanceof Error?e.message:'Review failed');}finally{setReviewing(false);}
  };
+ // Capture the starting width and pointer so resizing continues across panel boundaries.
  const startResize=(e:ReactPointerEvent<HTMLDivElement>)=>{if(!workspaceRef.current)return;dragRef.current={x:e.clientX,initial:split,width:workspaceRef.current.getBoundingClientRect().width};e.currentTarget.setPointerCapture(e.pointerId);};
+ // Translate pointer movement to a pane percentage and keep both panes usable.
  const moveResize=(e:ReactPointerEvent<HTMLDivElement>)=>{if(!dragRef.current)return;const {x,initial,width}=dragRef.current;const next=Math.min(65,Math.max(25,initial+((e.clientX-x)/width)*100));setSplit(next);};
+ // End resizing and remember the resulting split for future visits.
  const stopResize=()=>{if(dragRef.current){dragRef.current=null;try{localStorage.setItem('roleready:code-split',String(split));}catch{}}};
+ // Switch the editor between light and dark themes and remember the choice locally.
  const toggleTheme=()=>{const next=theme==='dark'?'light':'dark';setTheme(next);try{localStorage.setItem('roleready:code-theme',next);}catch{}};
+ // Ask before replacing the saved draft with starter code, then clear outdated results.
  const reset=()=>{if(typeof window!=='undefined'&&!window.confirm('Reset this solution to the starter code? Your changes will be replaced.'))return;setCode(starter);clearOutputs();};
  const allResults=execution?.results||[];
  const status=running?'Running':error?'Error':execution?.mode==='tests'?`${execution.passed}/${execution.total} passed`:sqlPass===true?'Passed':execution||sqlOutput?'Completed':'Not run';

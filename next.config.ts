@@ -6,8 +6,11 @@ validatePublicSupabaseConfig();
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // Compatible with Monaco workers, Sandpack's isolated frames and SQL wasm.
-  // Tighten CSP after a deployed browser test; a guessed CSP breaks the IDE.
+  /**
+   * Apply shared browser protections to all routes.
+   * The header policy leaves Monaco workers, Sandpack frames, and SQL WebAssembly available.
+   * Verify those integrations in a deployed browser before tightening the content security policy.
+   */
   async headers() {
     return [{
       source: "/:path*",

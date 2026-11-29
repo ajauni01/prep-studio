@@ -1,3 +1,5 @@
+-- Assemble the service-only account dashboard from Auth and delegated roles.
+-- Return the requested page alongside totals, recent sign-ins, and daily activity across all accounts.
 create function public.get_prep_studio_admin_dashboard(
   p_page integer,
   p_page_size integer,
@@ -11,6 +13,7 @@ stable
 security definer
 set search_path = ''
 as $$
+  -- Keep one consistent role interpretation for search results and aggregate metrics.
   with accounts as materialized (
     select u.id, u.email, u.created_at, u.last_sign_in_at,
       case
@@ -27,6 +30,7 @@ as $$
     select greatest(1, least(p_page, 99999)) as page,
       greatest(1, least(p_page_size, 100)) as page_size
   ), results as (
+    -- Read one extra account to tell the UI when another results page is available.
     select * from accounts
     where coalesce(p_query, '') = ''
       or strpos(lower(coalesce(email, '')), lower(p_query)) > 0
@@ -40,6 +44,7 @@ as $$
     order by last_sign_in_at desc, id
     limit 5
   ), calendar as (
+    -- Generate the complete UTC date range, including days with no account activity.
     select (now() at time zone 'UTC')::date - days.ago as day
     from generate_series(0, 13) as days(ago)
   ), new_by_day as (

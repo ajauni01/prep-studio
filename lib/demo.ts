@@ -51,6 +51,7 @@ export const demoPlan:StudyDay[] = [
  [7,"Run a rehearsal","Behavioral + review",["Prepare three authentic STAR stories","Complete the timed mock test","Rehearse questions for interviewers"]]
 ].map(([day,title,focus,tasks])=>({day:day as number,title:title as string,focus:focus as string,tasks:tasks as string[]}));
 
+/** Create a fresh workspace with illustrative company content and independent progress and answer maps. */
 export function makeDemoWorkspace():PrepWorkspace {
  const now = new Date().toISOString();
  return {

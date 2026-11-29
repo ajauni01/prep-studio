@@ -16,6 +16,10 @@ const MIME_TYPES = {
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 const unreadable = 'Could not read this résumé. Try a text-based PDF, DOCX, TXT or Markdown file.';
 
+/**
+ * Resolve the current account's single résumé object for a workspace.
+ * Keep the user's token on storage requests so bucket policies still enforce access.
+ */
 async function resumeStorage(request: Request, workspaceId: string | null) {
   const user = await getAuthenticatedUser(request);
   const client = user && createSupabaseUserClient(request);
@@ -28,6 +32,7 @@ async function resumeStorage(request: Request, workspaceId: string | null) {
   };
 }
 
+/** Read supported documents as plain text and return a bounded excerpt with its original character count. */
 async function extractResume(buffer: Buffer, mime: string) {
   let text: string;
   try {
@@ -46,13 +51,19 @@ async function extractResume(buffer: Buffer, mime: string) {
     return respondError(unreadable, 422);
   }
 
+  // Normalize whitespace for downstream prompts while keeping paragraph breaks.
   const clean = text.replace(/\u0000/g, '').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (clean.length < 30) return respondError('Could not extract enough résumé text. If it is a scanned PDF, paste résumé highlights manually.', 422);
   return { text: clean.slice(0, MAX_TEXT), characters: clean.length, truncated: clean.length > MAX_TEXT };
 }
 
+/**
+ * Extract résumé text from an upload. A workspace ID also saves or replaces the private original.
+ * Reject unreadable files before attempting to replace an existing résumé.
+ */
 export async function POST(req: Request) {
   const workspaceId = new URL(req.url).searchParams.get('workspaceId');
+  // Extraction-only requests use the existing access gate. Saved résumés require an account.
   if (workspaceId === null) {
     const auth = await authorize(req);
     if (!auth.ok) return respondError(auth.message, auth.status);
@@ -89,6 +100,7 @@ export async function POST(req: Request) {
   return Response.json(result, { headers: NO_STORE });
 }
 
+/** Return the extracted text for the caller's saved résumé, or an empty excerpt if none was saved. */
 export async function GET(req: Request) {
   const storage = await resumeStorage(req, new URL(req.url).searchParams.get('workspaceId'));
   if (storage instanceof Response) return storage;
@@ -110,6 +122,7 @@ export async function GET(req: Request) {
   return Response.json(result, { headers: NO_STORE });
 }
 
+/** Remove the caller's workspace résumé from private storage and return an empty success response. */
 export async function DELETE(req: Request) {
   const storage = await resumeStorage(req, new URL(req.url).searchParams.get('workspaceId'));
   if (storage instanceof Response) return storage;

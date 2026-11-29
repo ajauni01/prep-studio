@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+// Read source and styles used by the landing and workspace structure checks.
 const read = file => fs.readFileSync(file, 'utf8');
 const onboarding = read('components/OnboardingExperience.tsx');
 const practice = read('components/RolePractice.tsx');

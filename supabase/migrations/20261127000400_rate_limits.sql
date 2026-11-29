@@ -12,6 +12,8 @@ create index if not exists daily_rate_limits_by_day on prep_studio_private.daily
 alter table prep_studio_private.daily_rate_limits enable row level security;
 revoke all on prep_studio_private.daily_rate_limits from public, anon, authenticated, service_role;
 
+-- Consume one request from a UTC daily quota, keyed by a hashed identity and request type.
+-- Return false once the daily budget is spent. The upsert also resets the counter on a new day.
 create or replace function public.consume_prep_studio_daily_limit(p_identifier text, p_kind text, p_limit integer)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
@@ -42,6 +44,7 @@ $$;
 revoke all on function public.consume_prep_studio_daily_limit(text, text, integer) from public, anon, authenticated, service_role;
 grant execute on function public.consume_prep_studio_daily_limit(text, text, integer) to service_role;
 
+-- Let a signed-in, non-anonymous account charge its own quota using the caller ID from Auth.
 create or replace function public.consume_my_prep_studio_daily_limit(p_kind text, p_limit integer)
 returns boolean language sql security definer set search_path = '' as $$
   select case when auth.uid() is not null and coalesce(auth.jwt()->>'is_anonymous', 'false') = 'false'

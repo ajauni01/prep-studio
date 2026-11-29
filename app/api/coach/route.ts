@@ -1,6 +1,7 @@
 import {authorize,checkLimit,respondError} from '@/lib/server';
 import {flexibleCoach} from '@/lib/groq';
 export const runtime='nodejs';export const maxDuration=60;
+/** Answer a short coaching question using the configured text provider and the caller's feedback quota. */
 export async function POST(request:Request){
  const auth=await authorize(request);if(!auth.ok)return respondError(auth.message,auth.status);
  if(Number(request.headers.get('content-length')||0)>24000)return respondError('Request too large.',413);

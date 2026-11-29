@@ -6,9 +6,11 @@ export interface RoadmapStrategy {
   interviewEmphasis:string;
   cautions:string[];
 }
+/** Build a bounded study strategy that records whether each priority comes from research or the candidate. */
 export function createRoadmapStrategy(profile:Profile,research:Research):RoadmapStrategy {
   const priorities:RoadmapStrategy['priorities']=[];
   const seen=new Set<string>();
+  // Keep the first entry per topic so later candidate inputs cannot replace an evidence-backed priority.
   const add=(topic:string,reason:string,evidenceIds:string[],basis:RoadmapStrategy['priorities'][number]['basis'])=>{
     const t=topic.trim().slice(0,90),key=t.toLowerCase();
     if(t.length<2||seen.has(key)||priorities.length>=12)return;

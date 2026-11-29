@@ -1,5 +1,6 @@
 const fs=require('fs'),assert=require('node:assert/strict'),ts=require('typescript'),vm=require('vm');
 const moduleFile='lib/role-families.ts';const src=fs.readFileSync(moduleFile,'utf8');
+// Evaluate role-family inference without starting the app or calling a provider.
 const transpiled=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const mod={exports:{}};vm.runInNewContext(`(function(exports,module){${transpiled}\n})`,{})(mod.exports,mod);
 const {ROLE_FAMILIES,inferRoleFamily,isRoleFamily,roleGuidance}=mod.exports;

@@ -5,11 +5,12 @@ export const runtime='nodejs';
 export const maxDuration=65;
 const supported=/^(audio\/(webm|ogg|mp4|mpeg|mp3|wav|x-wav|flac)|video\/webm)(;.*)?$/i;
 
-/** Server-only transcription: no user audio stored. Auth and per-user rate limiting required. */
+/** Transcribe a validated recording for an authorized caller without storing the upload in Prep Studio. */
 export async function POST(request:Request){
  const auth=await authorize(request);
  if(!auth.ok)return respondError(auth.message,auth.status);
  if(!process.env.OPENAI_API_KEY&&!process.env.GROQ_API_KEY)return respondError('Voice transcription needs GROQ_API_KEY or OPENAI_API_KEY.',503);
+ // Check the multipart request size early, then check the recording itself once parsed.
  const headerBytes=Number(request.headers.get('content-length')||0);
  if(headerBytes>MAX_AUDIO_UPLOAD_BYTES+20000)return respondError(AUDIO_UPLOAD_TOO_LARGE,413);
  let form:FormData;
@@ -19,6 +20,7 @@ export async function POST(request:Request){
  if(audio.size>MAX_AUDIO_UPLOAD_BYTES)return respondError(AUDIO_UPLOAD_TOO_LARGE,413);
  if(!supported.test(audio.type))return respondError('Unsupported audio format. Record using WebM, MP4, OGG, WAV, or MP3.');
  if(!await checkLimit(auth.identifier,'audio',request))return respondError('Daily voice transcription limit reached.',429);
+ // Both providers accept multipart transcription requests with a model and a named audio file.
  const body=new FormData();
  body.append('model',process.env.OPENAI_API_KEY?(process.env.OPENAI_TRANSCRIPTION_MODEL||'gpt-4o-mini-transcribe'):(process.env.GROQ_TRANSCRIPTION_MODEL||'whisper-large-v3-turbo'));
  const extension=audio.type.includes('mp4')?'mp4':audio.type.includes('ogg')?'ogg':audio.type.includes('wav')?'wav':audio.type.includes('mpeg')?'mp3':'webm';

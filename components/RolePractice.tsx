@@ -6,6 +6,10 @@ import { ROLE_FAMILIES, isRoleFamily, type RoleFamilyId } from "@/lib/role-famil
 
 import { rolePracticeSamples } from "@/lib/role-practice";
 
+/**
+ * Offers a local sample question and answer checklist before plan setup.
+ * Drafts stay in this component and are kept separately for each selected role family.
+ */
 export default function RolePractice({ onStart }: { onStart: (role: RoleFamilyId) => void }) {
   const [role, setRole] = useState<RoleFamilyId>("software");
   const [answers, setAnswers] = useState<Partial<Record<RoleFamilyId, string>>>({});
@@ -20,6 +24,7 @@ export default function RolePractice({ onStart }: { onStart: (role: RoleFamilyId
       <div className="role-practice-card">
         <label htmlFor="role-practice-family">Your field</label>
         <select id="role-practice-family" value={role} onChange={(event) => {
+          // Validate the select value before it is used to look up a sample question.
           if (isRoleFamily(event.target.value)) setRole(event.target.value);
         }}>
           {ROLE_FAMILIES.map((family) => <option key={family.id} value={family.id}>{family.label}</option>)}

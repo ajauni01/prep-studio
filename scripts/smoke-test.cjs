@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const path = require('node:path');
 const root = path.resolve(__dirname,'..');
+// Evaluate a standalone TypeScript module in an isolated VM context.
 function loadTs(relative){
  const f=path.join(root,relative);
  const js=ts.transpileModule(fs.readFileSync(f,'utf8'),{
@@ -15,7 +16,9 @@ function loadTs(relative){
  return obj.exports;
 }
 const {CODE_LABS}=loadTs('lib/labs.ts');
+// Normalize values crossing VM contexts before comparing their structure.
 const assertEqual=(a,b)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));
+// Run each trusted reference solution against its checked-in exercise cases.
 for(const lab of CODE_LABS){
  const name=lab.signature.split('(')[0];
  const fn=new Function(`"use strict";\n${lab.reference}\nreturn ${name};`)();
@@ -33,6 +36,7 @@ assert(fs.readFileSync(path.join(root,'lib/quality-specialist.ts'),'utf8').inclu
 console.log(`PASS: ${CODE_LABS.length} JavaScript labs, ${CODE_LABS.reduce((sum,l)=>sum+l.tests.length,0)} reference test cases, research & prep UI contracts.`);
 
 // Quality-review contract with simulated model output: no invented reported questions or citations.
+// Send simulated generated material through review and verify unsupported claims are demoted.
 function testResearchContract(){
  const {reviewGeneratedPackage}=loadTs('lib/quality-specialist.ts');
  const fake={overview:'Fixture',keyFindings:[],techSignals:[],culturalSignals:[],unknowns:[],questions:Array.from({length:6},(_,i)=>({id:`q${i+1}`,category:'technical',topic:'SQL',difficulty:'Intermediate',scenario:'Test',question:`Explain transaction isolation level ${i+1} for a system`,answer:'Atomic writes preserve data consistency.',why:'Protects inventory',signals:[],followUps:[],confidence:'publicly reported',sourceUrl:'https://unsourced.example.org',estimatedMinutes:3})),quiz:Array.from({length:4},(_,i)=>({id:`m${i+1}`,topic:'SQL',scenario:'Test',question:'Atomic?',options:['A','B','C','D'],correctIndex:i,explanation:'Yes'})),askInterviewer:[],studyPlan:Array.from({length:7},(_,i)=>({day:i+1,title:'Study',focus:'SQL',tasks:['Work through a practical example']}))};

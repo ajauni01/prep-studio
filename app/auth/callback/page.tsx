@@ -8,13 +8,14 @@ import { supabase } from '@/lib/supabase';
 import { accountHome } from '@/lib/account-roles';
 import styles from './callback.module.css';
 
+/** Finish Google sign-in and route the verified session to its dashboard or the regular workspace. */
 export default function AuthCallback() {
   const [failed, setFailed] = useState(!supabase);
 
   useEffect(() => {
     const client = supabase;
     if (!client) return;
-    // The client initializes and exchanges PKCE codes before getSession resolves.
+    // Supabase exchanges the PKCE code before getSession resolves. Ignore late work after unmount.
     const controller = new AbortController();
     void client.auth.getSession().then(async ({ data, error }) => {
       if (controller.signal.aborted) return;
@@ -30,6 +31,7 @@ export default function AuthCallback() {
         });
         if (response.ok) role = (await response.json()).role;
       } catch { /* The workspace remains available if role verification is temporarily down. */ }
+      // Replace the callback entry so Back does not repeat the sign-in completion screen.
       if (!controller.signal.aborted) window.location.replace(accountHome(role));
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();

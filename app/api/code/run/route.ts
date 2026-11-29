@@ -4,7 +4,9 @@ import {HIDDEN_TESTS} from '@/lib/code-challenge-tests';
 import {executeJudge0,compilerConfigured} from '@/lib/judge0';
 export const runtime='nodejs';
 export const maxDuration=90;
+/** Report whether hosted execution is configured and which compiler languages the editor can offer. */
 export async function GET(){return Response.json({configured:compilerConfigured(),languages:LANGUAGES.map(l=>l.id)},{headers:{'Cache-Control':'no-store'}});}
+/** Run candidate code with supplied stdin or grade it against the server-owned cases for a built-in challenge. */
 export async function POST(req:Request){
  const auth=await authorize(req);if(!auth.ok)return respondError(auth.message,auth.status);
  if(!compilerConfigured())return respondError('Compiler not configured. Set JUDGE0_URL and, for RapidAPI, JUDGE0_RAPID_API_KEY.',503);
@@ -27,10 +29,12 @@ export async function POST(req:Request){
    return Response.json({mode:'custom',result});
   }
   if(!task)return respondError('AI-generated tickets support Run code only. Verified challenge tests are available for built-in challenges.');
+  // Keep fixture selection on the server and expose detailed results only for the public samples.
   const tests=[...task.samples.map(x=>({...x,hidden:false})),...(HIDDEN_TESTS[task.id]||[]).map(x=>({...x,hidden:true}))];
   const results=[];
   for(let i=0;i<tests.length;i++){
    const t=tests[i];const run=await executeJudge0(lang,code,t.input);
+   // Normalize line endings so output comparisons are consistent across compiler environments.
    const actual=run.stdout.trim().replace(/\r\n/g,'\n');const expected=t.output.trim().replace(/\r\n/g,'\n');
    const passed=run.statusId===3&&actual===expected;
    results.push({label:t.hidden?`Hidden test ${i-task.samples.length+1}`:`Sample ${i+1}`,hidden:t.hidden,passed,

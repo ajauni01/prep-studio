@@ -9,6 +9,7 @@ import styles from "./AccountDetails.module.css";
 
 type Account = Pick<User, "id" | "email" | "user_metadata">;
 
+/** Shows the signed-in user’s identity and generates a share link for that account. */
 export default function AccountDetails({ user }: { user: Account }) {
   const identity = profileIdentity(user);
   const inputId = useId();
@@ -17,6 +18,7 @@ export default function AccountDetails({ user }: { user: Account }) {
   const [copyStatus, setCopyStatus] = useState("");
   const link = referral?.owner === user.id ? referral.url : undefined;
 
+  // Ignore results from a previous account or a closed dialog while the link is being generated.
   useEffect(() => {
     let active = true;
     getReferralLink(user.id, window.location.origin).then(
@@ -26,6 +28,7 @@ export default function AccountDetails({ user }: { user: Account }) {
     return () => { active = false; };
   }, [user.id]);
 
+  /** Copy the generated URL. When clipboard access fails, select the field for manual copying. */
   async function copyLink() {
     if (!link) return;
     try {

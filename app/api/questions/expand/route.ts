@@ -5,6 +5,7 @@ import {inferRoleFamily,isRoleFamily,roleGuidance} from '@/lib/role-families';
 export const runtime='nodejs';export const maxDuration=70;
 const cats:Category[]=['technical','behavioral','coding','system_design'];
 const levels:Difficulty[]=['Foundation','Intermediate','Advanced'];
+/** Create additional practice questions for a selected topic, role, and format within the feedback quota. */
 export async function POST(request:Request){
  const auth=await authorize(request);if(!auth.ok)return respondError(auth.message,auth.status);
  if(!process.env.GROQ_API_KEY&&!process.env.GEMINI_API_KEY)return respondError('Configure GROQ_API_KEY or GEMINI_API_KEY to generate additional questions.',503);
@@ -22,6 +23,7 @@ export async function POST(request:Request){
   const text=process.env.GROQ_API_KEY?await groqChat([{role:'system',content:'Return a valid JSON object, no surrounding Markdown.'},{role:'user',content:prompt}],{json:true,maxTokens:3800}):(await flexibleCoach(prompt,'Generate exact JSON only',3800)).text;
   const cleaned=text.replace(/^```(?:json)?\s*/,'').replace(/```\s*$/,'');const json=JSON.parse(cleaned) as {questions?:Record<string,unknown>[]};
   if(!Array.isArray(json.questions))throw new Error('Missing questions array.');
+  // Assign fresh local IDs and role-aligned provenance to every usable provider suggestion.
   const result:Question[]=json.questions.slice(0,count).filter(q=>typeof q.question==='string'&&typeof q.answer==='string').map(q=>({
    id:`custom-ai-${crypto.randomUUID()}`,category,topic:String(q.topic||topic).slice(0,90),
    difficulty:levels.includes(q.difficulty as Difficulty)?q.difficulty as Difficulty:'Intermediate',

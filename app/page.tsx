@@ -1,5 +1,6 @@
 import Studio from "@/components/Studio";
 
+/** Supply the public landing copy to Studio, which decides whether to show landing, setup, or workspace. */
 export default function Home() {
   return <Studio landingDetails={
     <section className="journey-detail" aria-labelledby="journey-detail-title">

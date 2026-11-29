@@ -16,10 +16,12 @@ export type AgentDependencies={
   author:(profile:Profile,research:Research,strategy:RoadmapStrategy)=>Promise<GeneratedPack>;
   quality:(pack:GeneratedPack,profile:Profile,research:Research,strategy:RoadmapStrategy)=>GeneratedPack|Promise<GeneratedPack>;
 };
+/** Run the specialists in dependency order and attach a timing trace to the reviewed result. */
 export async function runPrepStudioManager(profile:Profile, author:AgentDependencies['author'], overrides:Partial<AgentDependencies>={}) {
   const startedAt=Date.now();
   const stages:AgentPipelineStage[]=[];
   const tasks:AgentDependencies={source:searchCompanySources,audit:auditCompanySources,roadmap:createRoadmapStrategy,author,quality:reviewGeneratedPackage,...overrides};
+  // Keep stage summaries independent of provider output. A failed step stops the pipeline.
   const step=async <T>(name:AgentPipelineStage['name'], description:string,fn:()=>Promise<T>|T):Promise<T>=>{
     const tick=Date.now();
     try{

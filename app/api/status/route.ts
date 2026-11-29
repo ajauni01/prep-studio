@@ -2,6 +2,7 @@ import {supabaseGoogleConfigured,supabasePublicConfigured} from '@/lib/supabase-
 import {distributedRateLimitConfigured} from '@/lib/server';
 import {getResearchProvider} from '@/lib/research-provider';
 import {compilerConfigured} from '@/lib/judge0';
+/** Expose configuration flags so the client can offer available features without revealing credentials. */
 export function GET(){
   const research=getResearchProvider();
   const authEnabled = supabasePublicConfigured();
@@ -19,6 +20,7 @@ export function GET(){
     authEnabled,
     accessCodeRequired,
     rateLimitConfigured,
+    // Production availability depends on both an access gate and a shared usage limit.
     publicEnabled: process.env.NODE_ENV !== 'production' || (rateLimitConfigured && (authEnabled || accessCodeRequired)),
   },{headers:{"Cache-Control":"no-store"}});
 }

@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('fs'),assert=require('assert'),root=process.cwd();
 const Module=require('node:module'),path=require('node:path'),ts=require('typescript');
+// Read source files for cache scoping, header, dependency, and route assertions.
 const read=p=>fs.readFileSync(`${root}/${p}`,'utf8');
 const pkg=JSON.parse(read('package.json'));
 assert(Number(pkg.dependencies.next.split('.')[0].replace(/\D/g,''))>=15);
@@ -15,14 +16,17 @@ for(const route of ['app/api/billing/checkout/route.ts','app/api/billing/webhook
  assert(!fs.existsSync(`${root}/${route}`),`Obsolete payment route: ${route}`);
 }
 
+// Execute TypeScript or TSX in Node while substituting browser and service dependencies.
 function loadTypeScript(filename,dependencies){
  const absolute=path.join(root,filename);
  const compiled=ts.transpileModule(read(filename),{fileName:absolute,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
  const target=new Module(absolute,module);target.filename=absolute;target.paths=module.paths;
+ // Avoid loading application aliases unless the test explicitly provides a fixture for them.
  target.require=id=>Object.hasOwn(dependencies,id)?dependencies[id]:id.startsWith('@/')||id.startsWith('./')?{}:require(id);
  target._compile(compiled,absolute);return target.exports;
 }
 
+// Exercise public key and URL validation while restoring the caller’s environment afterward.
 function checkSupabaseConfiguration(){
  const {readPublicSupabaseConfig,validatePublicSupabaseConfig}=loadTypeScript('lib/supabase-config.ts',{});
  const url='NEXT_PUBLIC_SUPABASE_URL';
@@ -63,15 +67,19 @@ function checkSupabaseConfiguration(){
  }
 }
 
+// Verify that changing accounts cancels old work and remounts the owner-scoped workspace.
 async function checkAccountSwitch(){
  let account=null,effect,authChanged;
+ // Capture the subscription effect and account state without mounting a browser UI.
  const react={useState:()=>[account,value=>{account=value;}],useEffect:callback=>{effect=callback;}};
+ // Retain the auth callback so the test can drive sign-in and refresh events directly.
  const auth={onAuthStateChange:callback=>{
   authChanged=callback;
   return {data:{subscription:{unsubscribe(){}}}};
  }};
  const removed=[];
  const savedStorage=globalThis.localStorage;
+ // Record which draft and workspace keys are removed during an account switch.
  globalThis.localStorage={removeItem:key=>removed.push(key)};
  try{
   const Studio=loadTypeScript('components/Studio.tsx',{

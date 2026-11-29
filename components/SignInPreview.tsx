@@ -9,6 +9,7 @@ const message: Record<Phase, string> = {
   returning: 'Checking your Google sign-in…',
 };
 
+/** Displays sign-in progress from the parent phase and announces each state to screen readers. */
 export default function SignInPreview({ phase }: { phase: Phase }) {
   return (
     <div className={styles.preview}>

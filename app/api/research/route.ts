@@ -3,6 +3,7 @@ import {getResearchProvider,researchUnavailable} from '@/lib/research-provider';
 import {authorize,checkLimit,cleanProfile,errorMessage,respondError} from '@/lib/server';
 export const runtime='nodejs';
 export const maxDuration=180;
+/** Run sourcing and the evidence audit independently of assessment generation, then return the reviewed brief. */
 export async function POST(request:Request){
  const auth=await authorize(request);
  if(!auth.ok)return respondError(auth.message,auth.status);

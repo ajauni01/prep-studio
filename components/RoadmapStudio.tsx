@@ -13,6 +13,7 @@ const formatNames:Record<InterviewStyle,string>={
  scenario:'Case study',
 };
 
+/** Displays editable study schedules and their progress for the active interview workspace. */
 export default function RoadmapStudio({active,onChange,authHeaders,onPractice,onCoding}:Props){
  const initial=active.roadmaps?.[active.activeRoadmapId||''];
  const [customDays,setCustomDays]=useState(initial?.kind==='custom'?initial.totalDays:2);
@@ -20,12 +21,14 @@ export default function RoadmapStudio({active,onChange,authHeaders,onPractice,on
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  const [loading,setLoading]=useState(false);
+ // Generate a seven-day starter plan from the workspace's interview format and prep material.
  const fallback=useMemo(()=>makeRoadmap(active,7,active.profile.interviewStyle||'mixed'),[active.id,active.data,active.profile.interviewStyle]);
  const activePlan:Roadmap=active.roadmaps?.[active.activeRoadmapId||'']||fallback;
  const evidence=roadmapEvidence(active);
  const stats=countRoadmap(activePlan);
  const pct=stats.total?Math.round(100*stats.done/stats.total):0;
  const nextDay=activePlan.days.find(day=>day.items.some(item=>!item.completed));
+ // Save the default schedule the first time a workspace opens without a selected roadmap.
  useEffect(()=>{
   if(active.roadmaps?.[active.activeRoadmapId||''])return;
   onChange(w=>({...w,roadmaps:{...w.roadmaps,[fallback.id]:fallback},activeRoadmapId:fallback.id}));
@@ -37,14 +40,19 @@ export default function RoadmapStudio({active,onChange,authHeaders,onPractice,on
   onChange(w=>({...w,roadmaps:w.roadmaps?.[id]?w.roadmaps:{...w.roadmaps,[id]:makeRoadmap(w,days,interviewStyle,kind)},activeRoadmapId:id}));
   setError('');setNotice('');
  }
+ /** Applies updates to the captured roadmap ID without switching away from a newly selected plan. */
  function patchPlan(update:(p:Roadmap)=>Roadmap){
   onChange(w=>{const id=activePlan.id;const current=w.roadmaps?.[id]||activePlan;
    const next=update(current);return {...w,roadmaps:{...w.roadmaps,[id]:{...next,updatedAt:new Date().toISOString()}},activeRoadmapId:w.activeRoadmapId||id};
   });
  }
+ // Apply a focused transformation to a single topic on the specified day.
  const mutateItem=(day:number,id:string,fn:(item:Roadmap['days'][number]['items'][number])=>Roadmap['days'][number]['items'][number])=>patchPlan(p=>({...p,days:p.days.map(d=>d.day===day?{...d,items:d.items.map(item=>item.id===id?fn(item):item)}:d)}));
+ // Swap a topic with another in the same day if the destination index is valid.
  const move=(day:number,id:string,offset:number)=>patchPlan(p=>({...p,days:p.days.map(d=>{if(d.day!==day)return d;const from=d.items.findIndex(t=>t.id===id),to=from+offset;if(from<0||to<0||to>=d.items.length)return d;const items=[...d.items];[items[from],items[to]]=[items[to],items[from]];return {...d,items};})}));
+ // Add a trimmed custom topic and clear the corresponding day’s input.
  const addTopic=(day:number)=>{const title=(newTopics[day]||'').trim();if(!title)return;patchPlan(p=>addRoadmapTopic(p,day,title));setNewTopics(a=>({...a,[day]:''}));};
+ /** Sends the current roadmap and bounded research context for refinement, then merges the returned days. */
  async function refineWithAI(){
   setLoading(true);setError('');setNotice('');
   try{

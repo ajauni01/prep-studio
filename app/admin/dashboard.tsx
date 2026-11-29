@@ -38,6 +38,7 @@ const chartDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'num
 const number = new Intl.NumberFormat();
 const roleNames: Record<AccountRole, string> = { user: 'User', admin: 'Admin', super_admin: 'Super admin' };
 
+/** Render dashboard navigation with a role badge and profile menu once they are available. */
 function AdminHeader({ role, profile }: { role?: 'admin' | 'super_admin'; profile?: ReactNode }) {
   return <header className="admin-header">
     <div className={profile ? 'admin-nav admin-nav-with-profile' : 'admin-nav'}>
@@ -51,6 +52,7 @@ function AdminHeader({ role, profile }: { role?: 'admin' | 'super_admin'; profil
   </header>;
 }
 
+/** Announce the current session or access state while the protected dashboard is unavailable. */
 function AccessNotice({ title, message }: { title: string; message: string }) {
   return <div className="admin-notice" role="status">
     <span className="admin-notice-icon"><ShieldCheck size={25} /></span>
@@ -58,6 +60,7 @@ function AccessNotice({ title, message }: { title: string; message: string }) {
   </div>;
 }
 
+/** Plot daily signups and latest sign-ins on a shared UTC scale with accessible text for each day. */
 function ActivityChart({ days }: { days: ActivityDay[] }) {
   const peak = Math.max(...days.flatMap(day => [day.signups, day.lastSignIns]), 1);
   const step = Math.ceil(peak / 4);
@@ -71,6 +74,7 @@ function ActivityChart({ days }: { days: ActivityDay[] }) {
       <div className="admin-chart-scale" aria-hidden="true">{[4, 3, 2, 1, 0].map(value => <span key={value}>{number.format(value * step)}</span>)}</div>
       <ol className="admin-chart-days">
         {days.map(({ day, signups, lastSignIns }, index) => {
+          // Keep every date in the accessible descriptions while spacing out the visible labels.
           const label = chartDate.format(new Date(`${day}T00:00:00Z`));
           const description = `${label}, ${signups} new accounts, ${lastSignIns} latest sign-ins`;
           return <li key={day} className="admin-chart-day">
@@ -88,6 +92,7 @@ function ActivityChart({ days }: { days: ActivityDay[] }) {
   </figure>;
 }
 
+/** Present the summary statistics, activity chart, and latest sign-ins returned by the admin API. */
 function DashboardOverview({ metrics, activity, recentSignIns }: DashboardData) {
   const stats = [
     { label: 'Registered users', value: metrics.users, icon: Users, tone: 'blue' },
@@ -115,6 +120,10 @@ function DashboardOverview({ metrics, activity, recentSignIns }: DashboardData) 
   </>;
 }
 
+/**
+ * Load account activity and the matching page of users for a signed-in viewer.
+ * The server response controls whether privileged data and role actions are available.
+ */
 function SignedInDashboard({ session }: { session: Session }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [page, setPage] = useState(1);
@@ -130,11 +139,13 @@ function SignedInDashboard({ session }: { session: Session }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const token = session.access_token;
+  /** Open the native modal when its element mounts so the browser handles focus and Escape. */
   const openAccountDialog = useCallback((dialog: HTMLDialogElement | null) => {
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
   useEffect(() => {
+    // Cancel older requests when search, pagination, refresh, or the session changes.
     const controller = new AbortController();
     setPending(true);
     setError('');
@@ -146,6 +157,7 @@ function SignedInDashboard({ session }: { session: Session }) {
         });
         const result = await response.json();
         if (controller.signal.aborted) return;
+        // Show access denial separately from a temporary dashboard loading error.
         setDenied(response.status === 403 || response.status === 401);
         if (!response.ok) throw new Error(result.error || 'Unable to load the dashboard.');
         setData(result);
@@ -160,13 +172,16 @@ function SignedInDashboard({ session }: { session: Session }) {
     return () => controller.abort();
   }, [page, query, refresh, token]);
 
+  /** Fetch the current page again without resetting the committed search. */
   const reload = () => setRefresh(value => value + 1);
+  /** Apply the search only on submission and start the filtered results at page one. */
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPage(1);
     setQuery(input.trim());
   };
 
+  /** Confirm and submit an eligible role change, then refresh the server-verified directory. */
   async function changeRole(account: Account) {
     if (data?.viewer.role !== 'super_admin' || account.protected || account.id === data.viewer.id || changing || pending) return;
     const role = account.role === 'admin' ? 'user' : 'admin';
@@ -181,6 +196,7 @@ function SignedInDashboard({ session }: { session: Session }) {
         body: JSON.stringify({ role }),
       });
       const result = await response.json();
+      // A permission failure may mean this viewer's earlier role data is stale.
       if (response.status === 403) reload();
       if (!response.ok) throw new Error(result.error || 'Role update failed.');
       setNotice(`${label} is now ${role === 'admin' ? 'an admin' : 'a user'}.`);
@@ -190,6 +206,7 @@ function SignedInDashboard({ session }: { session: Session }) {
     } finally { setChanging(null); }
   }
 
+  /** End the admin session and return home, or leave the menu available for a retry. */
   async function signOut() {
     if (!supabase || signingOut) return;
     setSigningOut(true);
@@ -211,6 +228,7 @@ function SignedInDashboard({ session }: { session: Session }) {
     } />
     {accountOpen && <dialog ref={openAccountDialog} className="admin-account-dialog" aria-labelledby="admin-account-heading"
       onClose={() => setAccountOpen(false)} onClick={event => {
+        // Close on backdrop clicks while leaving interactions inside the dialog untouched.
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}>
       <div className="admin-account-content">
@@ -270,10 +288,12 @@ function SignedInDashboard({ session }: { session: Session }) {
   </>;
 }
 
+/** Observe the auth session and mount a separate dashboard instance for each signed-in account. */
 export default function AdminDashboard() {
   const [session, setSession] = useState<Session | null | undefined>(supabase ? undefined : null);
 
   useEffect(() => {
+    // Supabase reports the initial session as well as later sign-ins, refreshes, and sign-outs.
     const subscription = supabase?.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
     return () => subscription?.data.subscription.unsubscribe();
   }, []);

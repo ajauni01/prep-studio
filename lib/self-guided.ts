@@ -3,6 +3,7 @@ import { inferRoleFamily, roleFamilyDetails } from "./role-families";
 import { rolePracticeSamples } from "./role-practice";
 import type { PrepWorkspace, Profile, Question, StudyDay } from "./types";
 
+/** Convert a sample prompt and checklist into the question format used by the workspace practice tools. */
 function practiceQuestion(id: string, topic: string, prompt: string, checks: string[],
   category: Question["category"] = "technical", format: Question["format"] = "short"): Question {
   return {
@@ -13,6 +14,7 @@ function practiceQuestion(id: string, topic: string, prompt: string, checks: str
   };
 }
 
+/** Build a local plan from the role, skills, and practice preferences, with explicit self-guided provenance. */
 export function makeSelfGuidedWorkspace(input: Profile): PrepWorkspace {
   const profile = { ...input, company: input.company.trim(), role: input.role.trim() };
   const family = roleFamilyDetails(profile.roleFamily || inferRoleFamily(profile.role));
@@ -77,6 +79,7 @@ export function makeSelfGuidedWorkspace(input: Profile): PrepWorkspace {
       studyPlan,
     },
   };
+  // Schedule against UTC calendar days and use the seven-day default when the interview date is missing.
   const untilInterview = Math.ceil((Date.parse(profile.interviewDate) - Date.parse(now.slice(0, 10))) / 86_400_000);
   const days = Number.isFinite(untilInterview) ? Math.max(1, Math.min(30, untilInterview)) : 7;
   const plan = makeRoadmap(workspace, days, profile.interviewStyle, PRESET_DAYS.some((day) => day === days) ? "recommended" : "custom");

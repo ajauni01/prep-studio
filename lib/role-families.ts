@@ -10,7 +10,9 @@ export const ROLE_FAMILIES = [
   {id:'custom', label:'Other / custom profession', example:'Your specific job title', topics:['Role responsibilities','Domain knowledge','Practical judgment','Workplace scenarios','Communication','Ethical decisions'], skills:[]}
 ] as const;
 export type RoleFamilyId = typeof ROLE_FAMILIES[number]['id'];
+/** Narrow an unknown saved or submitted role family to a supported identifier. */
 export function isRoleFamily(value:unknown):value is RoleFamilyId {return typeof value==='string'&&ROLE_FAMILIES.some(t=>t.id===value);}
+/** Pick a starting family from job-title keywords or use custom practice for an unmatched title. */
 export function inferRoleFamily(title:string):RoleFamilyId {
  const r=title.toLowerCase();
  if(/gis|geospatial|geomatics|cartograph|remote sensing|spatial|geograph/.test(r))return 'gis';
@@ -22,7 +24,9 @@ export function inferRoleFamily(title:string):RoleFamilyId {
  if(/software|developer|programmer|frontend|front.end|back.end|full.stack|\b\.net\b|\bjava\b/.test(r))return 'software';
  return 'custom';
 }
+/** Look up a family's labels and topics, falling back to the general-purpose entry. */
 export function roleFamilyDetails(id:RoleFamilyId){return ROLE_FAMILIES.find(r=>r.id===id)||ROLE_FAMILIES[ROLE_FAMILIES.length-1];}
+/** Describe role-appropriate topics and when hands-on coding belongs in a generated assessment. */
 export function roleGuidance(id:RoleFamilyId,role:string):string {
  const family=roleFamilyDetails(id);
  const handsOn= id==='software'||id==='devops'||id==='data'||(id==='gis'&&/developer|engineer|programmer|automation/i.test(role));

@@ -11,7 +11,9 @@ export const runtime = "nodejs";
 export const maxDuration = 270;
 
 const S = { type:"string" } as const;
+/** Wrap an item definition for use in an array-valued response field. */
 const arrayOf = (items:object) => ({type:"array",items});
+/** Build a strict response object whose declared fields must all be present. */
 const objectOf = (properties:Record<string,unknown>)=>({type:"object",additionalProperties:false,properties,required:Object.keys(properties)});
 
 const QUESTION_SCHEMA = objectOf({
@@ -32,6 +34,10 @@ const COMPACT_PACK_SCHEMA = objectOf({
   questions:arrayOf(QUESTION_SCHEMA),quiz:arrayOf(QUIZ_SCHEMA),askInterviewer:arrayOf(ASK_SCHEMA),studyPlan:arrayOf(DAY_SCHEMA)
 });
 
+/**
+ * Translate candidate preferences and audited evidence into the full assessment prompt.
+ * Explicit question formats, counts, and evidence labels give the later quality review a consistent contract.
+ */
 function generationPrompt(p:Profile, research:Research) {
  const qCount = p.depth==="comprehensive"?36:24;
  const quizCount = p.depth==="comprehensive"?20:12;
@@ -65,6 +71,7 @@ Rules:
 - Use IDs q1..q${qCount}, m1..m${quizCount}, i1..i${preferences.panelQuestions?10:0}. The output must be useful in a real job interview, not superficial flashcards.`;
 }
 
+/** Write the shorter Groq assessment using a bounded profile excerpt and the manager's study priorities. */
 async function writeCompactPack(profile: Profile, research: Research, strategy: RoadmapStrategy): Promise<GeneratedPack> {
   const questionCount = profile.depth === 'comprehensive' ? 8 : 6;
   const quizCount = profile.depth === 'comprehensive' ? 5 : 4;
@@ -89,6 +96,7 @@ async function writeCompactPack(profile: Profile, research: Research, strategy: 
   let pack: Pick<GeneratedPack, 'questions' | 'quiz' | 'askInterviewer' | 'studyPlan'>;
   try { pack = JSON.parse(text); }
   catch { throw new AIRequestError('The assessment specialist returned invalid structured JSON.'); }
+  // The structured response enforces field types. Check the pack sizes before handing it to the manager.
   if (pack?.questions?.length !== questionCount || pack?.quiz?.length !== quizCount || pack?.askInterviewer?.length !== panelCount || pack?.studyPlan?.length !== 7) {
     throw new AIRequestError('The assessment specialist returned an incomplete starter pack. Please retry with focused depth.');
   }
@@ -98,6 +106,7 @@ async function writeCompactPack(profile: Profile, research: Research, strategy: 
   };
 }
 
+/** Generate a complete interview pack after validating access, input, and the daily research allowance. */
 export async function POST(request:Request) {
   const auth = await authorize(request);
   if (!auth.ok) return respondError(auth.message,auth.status);
@@ -112,6 +121,7 @@ export async function POST(request:Request) {
   try {
     // The manager coordinates all specialists; a failed stage never returns a partial package.
     const {research,data}=await runPrepStudioManager(p,async (profile,verifiedResearch,strategy)=>{
+      // The configured research path also selects the compact or full assessment writer.
       if (provider.kind === 'tavily') return writeCompactPack(profile, verifiedResearch, strategy);
       const generated=await openAI({
         model:process.env.OPENAI_GENERATION_MODEL||'gpt-5.4-mini',

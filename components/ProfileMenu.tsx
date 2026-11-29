@@ -7,6 +7,7 @@ import styles from "./ProfileMenu.module.css";
 
 type ProfileUser = Pick<User, "email" | "user_metadata">;
 
+/** Accepts avatar URLs from Google’s image domain over HTTPS and rejects invalid metadata. */
 function safeAvatarUrl(value: unknown) {
   if (typeof value !== "string") return null;
   try {
@@ -20,10 +21,12 @@ function safeAvatarUrl(value: unknown) {
   }
 }
 
+/** Normalizes optional profile fields without rendering non-string metadata. */
 function profileText(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Resolves a display name and avatar from account metadata, with email and initials as fallbacks. */
 export function profileIdentity(user: ProfileUser) {
   const metadata = user.user_metadata;
   const email = profileText(user.email);
@@ -33,6 +36,7 @@ export function profileIdentity(user: ProfileUser) {
   return { name, email, avatarUrl, initials };
 }
 
+/** Displays an avatar or initials and remembers image failures for the current URL. */
 export function ProfileAvatar({ identity, className }: { identity: ReturnType<typeof profileIdentity>; className?: string }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const avatarUrl = identity.avatarUrl;
@@ -52,10 +56,12 @@ type Props = {
   darkHeader?: boolean;
 };
 
+/** Finds menu buttons that can receive keyboard focus, skipping in-progress actions. */
 function menuItems(menu: HTMLDivElement | null) {
   return menu ? Array.from(menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")) : [];
 }
 
+/** Shows the signed-in identity and delegates account and sign-out actions to the host. */
 export default function ProfileMenu({ user, onAccount, onSignOut, signingOut = false, darkHeader = false }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -65,11 +71,13 @@ export default function ProfileMenu({ user, onAccount, onSignOut, signingOut = f
   const menuId = useId();
   const identity = profileIdentity(user);
 
+  // Move focus into the opened menu and register outside-pointer dismissal only while it is visible.
   useEffect(() => {
     if (!open) return;
     const items = menuItems(menu.current);
     (openAtEnd.current ? items.at(-1) : items[0])?.focus();
 
+    // Dismiss the menu when the pointer event comes from elsewhere on the page.
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
@@ -77,16 +85,19 @@ export default function ProfileMenu({ user, onAccount, onSignOut, signingOut = f
     return () => document.removeEventListener("pointerdown", dismiss, true);
   }, [open]);
 
+  /** Closes the menu and returns focus to the trigger when the caller requests it. */
   function close(returnFocus: boolean) {
     if (returnFocus) trigger.current?.focus();
     setOpen(false);
   }
 
+  /** Returns focus before handing off to an action that may open a dialog or change the session. */
   function choose(action: () => void) {
     close(true);
     action();
   }
 
+  /** Handles arrow keys, first and last shortcuts, and dismissal for keyboard users inside the menu. */
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -125,10 +136,12 @@ export default function ProfileMenu({ user, onAccount, onSignOut, signingOut = f
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => {
+          // Open at the first available action after a pointer or regular activation.
           openAtEnd.current = false;
           setOpen(value => !value);
         }}
         onKeyDown={event => {
+          // Arrow keys open the menu directly at its first or last available action.
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           openAtEnd.current = event.key === "ArrowUp";

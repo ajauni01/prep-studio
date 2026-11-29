@@ -20,6 +20,7 @@ create policy "Update own workspaces" on public.workspaces for update to authent
 drop policy if exists "Delete own workspaces" on public.workspaces;
 create policy "Delete own workspaces" on public.workspaces for delete to authenticated using ((select auth.uid()) = user_id);
 
+-- Sync a batch under the authenticated caller's identity. Keep the newer copy when devices disagree.
 create or replace function public.sync_prep_workspaces(p_workspaces jsonb)
 returns void language plpgsql security invoker set search_path = '' as $$
 declare
@@ -31,6 +32,7 @@ begin
   if jsonb_typeof(p_workspaces) is distinct from 'array' or jsonb_array_length(p_workspaces) > 100 then
     raise exception 'Expected up to 100 workspaces' using errcode = '22023';
   end if;
+  -- Assign ownership from the session and let the workspace policies govern the upsert.
   insert into public.workspaces (id, user_id, title, data, updated_at)
   select item.id, signed_in_user, item.title, item.data, item.updated_at
   from jsonb_to_recordset(p_workspaces) as item(id uuid, title text, data jsonb, updated_at timestamptz)

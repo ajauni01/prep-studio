@@ -16,7 +16,7 @@ DROP POLICY IF EXISTS "Read own account role" ON public.user_roles;
 CREATE POLICY "Read own account role" ON public.user_roles FOR SELECT TO authenticated
  USING (auth.uid()=user_id);
 -- In particular, no INSERT/UPDATE/DELETE grants or policies exist for authenticated users.
--- New signups receive only 'user'; user-supplied metadata is intentionally ignored.
+-- Provision a regular user role after Auth creates an account. Keep any existing assignment on conflict.
 CREATE OR REPLACE FUNCTION public.assign_default_account_role()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN

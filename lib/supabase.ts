@@ -6,7 +6,7 @@ export const supabase = config
   ? createClient(config.url, config.key, { auth: { flowType: 'pkce', autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } })
   : null;
 
-/** Pin data requests to the session that started them, across browser sign-ins. */
+/** Pin workspace requests to the initiating session so an account change cannot switch their credentials. */
 export function createWorkspaceClient(accessToken: string) {
   return config && createClient(config.url, config.key, { accessToken: async () => accessToken });
 }

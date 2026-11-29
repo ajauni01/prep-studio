@@ -7,6 +7,7 @@ const CANDIDATES:Record<RunLanguage,RegExp[]>={
  javascript:[/^javascript \(node/i,/^javascript/i],typescript:[/^typescript/i],python:[/^python \(3/i,/^python 3/i],
  csharp:[/^c# \(/i,/^c#\b/i],java:[/^java \(/i,/^java\b/i],cpp:[/^c\+\+ \(g\+\+ 17/i,/^c\+\+ \(g\+\+/i,/^c\+\+\b/i]
 };
+/** Read the configured compiler base URL and require HTTPS for non-local deployments. */
 function provider(){
  const raw=process.env.JUDGE0_URL?.trim().replace(/\/+$/,'');
  if(!raw)throw new Error('Remote execution is not configured. Add JUDGE0_URL to Vercel environment variables.');
@@ -18,11 +19,13 @@ function provider(){
  return raw;
 }
 
+/** Identify the supported RapidAPI hosts that need a separate credential and host header. */
 function rapidApiHost(url:string) {
  const {hostname} = new URL(url);
  if (hostname === 'judge0-ce.p.rapidapi.com' || hostname === 'judge0-extra-ce.p.rapidapi.com') return hostname;
 }
 
+/** Make a bounded compiler request with the credentials for the configured service. */
 async function requestJson(url: string, options: Pick<RequestInit, 'method' | 'body'> = {}, timeout = 12000): Promise<Record<string, unknown>> {
  const host = rapidApiHost(url);
  const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -46,6 +49,7 @@ async function requestJson(url: string, options: Pick<RequestInit, 'method' | 'b
 }
 const fallback:Record<RunLanguage,number>={javascript:63,typescript:74,python:71,csharp:51,java:62,cpp:54};
 let cached:{expiry:number;value:ProviderLanguage[]}|undefined;
+/** Resolve a language ID from an override or the cached provider catalog. Confirm fallback IDs against the catalog. */
 export async function languageId(language:RunLanguage):Promise<number>{
  if(process.env.JUDGE0_LANGUAGE_IDS){try{const overrides=JSON.parse(process.env.JUDGE0_LANGUAGE_IDS) as Record<string,number>;if(Number.isInteger(overrides[language]))return overrides[language];}catch{}}
  let langs=cached?.expiry&&cached.expiry>Date.now()?cached.value:null;
@@ -60,10 +64,12 @@ export async function languageId(language:RunLanguage):Promise<number>{
  const common=fallback[language];if(langs.some(x=>x.id===common))return common;
  throw new Error(`${language} is not supported by the configured Judge0 service.`);
 }
+/** Convert an optional Judge0 base64 result field into UTF-8 text for the console. */
 function decode(value:unknown):string{
  if(typeof value!=='string')return '';
  try{return Buffer.from(value,'base64').toString('utf8');}catch{return '';}
 }
+/** Submit source and input with sandbox limits, then poll for a completed result and bound the returned output. */
 export async function executeJudge0(language:RunLanguage,source:string,stdin:string):Promise<{stdout:string;stderr:string;compileOutput:string;message:string;status:string;statusId:number;time:string;memory:number|null}>{
  const base=provider(),id=await languageId(language);
  const created=await requestJson(`${base}/submissions?base64_encoded=true`,{
@@ -73,6 +79,7 @@ export async function executeJudge0(language:RunLanguage,source:string,stdin:str
  const token=created.token;
  if(typeof token!=='string'||!/^[a-z0-9-]{8,100}$/i.test(token))throw new Error('Compiler did not return a submission token.');
  let result:JudgeResult|undefined;
+ // Judge0 queues work asynchronously. Poll only a bounded number of times before returning a timeout.
  for(let i=0;i<13;i++){
   const r=await requestJson(`${base}/submissions/${token}?base64_encoded=true&fields=stdout,stderr,compile_output,message,time,memory,status`,{},12000);
   result=r as unknown as JudgeResult;
@@ -82,6 +89,7 @@ export async function executeJudge0(language:RunLanguage,source:string,stdin:str
  if(!result?.status||result.status.id<=2)throw new Error('Compiler timed out while waiting for a result. Try again.');
  return {stdout:decode(result.stdout).slice(0,16000),stderr:decode(result.stderr).slice(0,8000),compileOutput:decode(result.compile_output).slice(0,8000),message:decode(result.message).slice(0,2000),status:result.status.description||'Unknown',statusId:result.status.id,time:result.time||'',memory:result.memory??null};
 }
+/** Check the compiler settings for a valid endpoint and any required RapidAPI key. */
 export function compilerConfigured() {
  try {
   return !rapidApiHost(provider()) || Boolean(process.env.JUDGE0_RAPID_API_KEY?.trim());

@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** Mount the client dashboard on the non-indexed administrator route. */
 export default function AdminPage() {
   return <AdminDashboard />;
 }

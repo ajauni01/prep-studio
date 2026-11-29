@@ -12,14 +12,17 @@ const workspace = '12345678-1234-4abc-a123-123456789abc';
 const sample = 'Synthetic résumé for a mock interview about data engineering and reliability.';
 const noResume = { text: '', characters: 0, truncated: false };
 
+// Load the real résumé route with isolated in-memory authorization and Storage dependencies.
 function routeWithMocks() {
   const objects = new Map();
   const calls = [];
   const client = { fail: false, blocked: false };
+  // Use the fixture’s bearer value to select one of the two test accounts.
   const identityFor = request => request.headers.get('Authorization')?.slice('Bearer '.length);
   const storageError = { data: null, error: { status: 503, statusCode: '503', message: 'Internal storage error' } };
   const dependencies = {
     '@/lib/server': {
+      // Model pilot eligibility and the separate local text extraction path.
       authorize: async request => {
         const identity = identityFor(request);
         if (identity === 'dev') return { ok: true, identifier: 'dev:local' };
@@ -27,20 +30,26 @@ function routeWithMocks() {
         if (identity === alice || identity === bob) return { ok: true, identifier: `user:${identity}` };
         return { ok: false, status: 401, message: 'Please sign in' };
       },
+      // Return the usual JSON error envelope without loading unrelated server services.
       respondError: (message, status) => Response.json({ error: message }, { status }),
     },
     '@/lib/supabase-server': {
+      // Keep fixture account ID validation compatible with the route helper.
       isAccountUuid: value => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value),
+      // Return a signed-in identity only for the configured fixture accounts.
       getAuthenticatedUser: async request => {
         const id = identityFor(request);
         return [alice, bob].includes(id) ? { id } : null;
       },
+      // Enforce account-scoped object paths through a Storage client tied to the test caller.
       createSupabaseUserClient: request => {
         const identity = identityFor(request);
         assert([alice, bob].includes(identity), 'Storage uses a signed-in caller');
+        // Check that every Storage operation targets the designated résumé bucket.
         return { storage: { from: bucket => {
           assert.equal(bucket, 'Resume');
           return {
+            // Record an upload, assert replacement is enabled, and store the bytes with their content type.
             async upload(objectPath, bytes, options) {
               calls.push('upload');
               assert.equal(objectPath, `${identity}/${workspace}/resume`);
@@ -49,6 +58,7 @@ function routeWithMocks() {
               objects.set(objectPath, new Blob([bytes], { type: options.contentType }));
               return { data: { path: objectPath }, error: null };
             },
+            // Return a stored object or model the missing-object response from Supabase.
             async download(objectPath) {
               calls.push('download');
               assert.equal(objectPath, `${identity}/${workspace}/resume`);
@@ -59,6 +69,7 @@ function routeWithMocks() {
                 error: { status: 400, statusCode: '404', message: 'Object not found' },
               };
             },
+            // Remove only objects at the caller’s workspace path and allow repeated removal requests.
             async remove(objectPaths) {
               calls.push('remove');
               assert.deepEqual(objectPaths, [`${identity}/${workspace}/resume`]);
@@ -80,11 +91,13 @@ function routeWithMocks() {
   const route = new Module(filename, module);
   route.filename = filename;
   route.paths = module.paths;
+  // Use the local fixtures for authorization and Storage while leaving the parsing libraries real.
   route.require = name => dependencies[name] ?? require(name);
   route._compile(compiled, filename);
   return { ...route.exports, objects, calls, client };
 }
 
+// Create a Request with optional caller identity, workspace scope, and multipart file data.
 function request(method, { identity = alice, workspaceId = workspace, file } = {}) {
   const url = new URL('https://prep-studio.test/api/resume');
   if (workspaceId !== null) url.searchParams.set('workspaceId', workspaceId);
@@ -95,6 +108,7 @@ function request(method, { identity = alice, workspaceId = workspace, file } = {
   return new Request(url, { method, headers, body });
 }
 
+// Build a minimal text PDF with byte offsets so the test exercises the real PDF parser.
 function textPdf(text) {
   const stream = `BT /F1 12 Tf 54 700 Td (${text}) Tj ET\n`;
   const objects = [
@@ -115,6 +129,7 @@ function textPdf(text) {
   return new File([pdf], 'resume.pdf', { type: 'application/pdf' });
 }
 
+// Verify extraction and account isolation, then check that failed operations leave files intact.
 async function main() {
   const { POST, GET, DELETE, objects, calls, client } = routeWithMocks();
   const textFile = new File([sample], 'application.TXT', { type: 'application/octet-stream' });

@@ -1,3 +1,4 @@
+/** Accept the public key formats used by Supabase clients, including legacy tokens with the anon role. */
 export function isSupabasePublishableKey(key: string) {
   if (/^sb_publishable_[\w-]+$/.test(key)) return true;
   if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(key)) return false;
@@ -7,6 +8,7 @@ export function isSupabasePublishableKey(key: string) {
   } catch { return false; }
 }
 
+/** Accept only a project API origin, with plain HTTP restricted to loopback development. */
 function normalizeApiUrl(value: string) {
   if (!/^https?:\/\//i.test(value) || /\s/.test(value)) return null;
   try {
@@ -19,6 +21,7 @@ function normalizeApiUrl(value: string) {
 
 type SupabaseConfig = { url: string; key: string };
 
+/** Resolve the browser-safe credentials and distinguish an unused integration from an invalid setup. */
 function resolvePublicSupabaseConfig(): { config: SupabaseConfig | null; error?: string } {
   const apiUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -38,19 +41,23 @@ function resolvePublicSupabaseConfig(): { config: SupabaseConfig | null; error?:
   return { config: { url, key } };
 }
 
+/** Return usable public Supabase settings, or null when this integration cannot be used. */
 export function readPublicSupabaseConfig() {
   return resolvePublicSupabaseConfig().config;
 }
 
+/** Stop application configuration early if supplied Supabase settings are incomplete or invalid. */
 export function validatePublicSupabaseConfig() {
   const { error } = resolvePublicSupabaseConfig();
   if (error) throw new Error(error);
 }
 
+/** Report whether client features can use the configured public Supabase credentials. */
 export function supabasePublicConfigured() {
   return readPublicSupabaseConfig() !== null;
 }
 
+/** Enable the Google sign-in action only when Supabase is usable and the deployment opts in. */
 export function supabaseGoogleConfigured() {
   return supabasePublicConfigured() && process.env.NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED === 'true';
 }

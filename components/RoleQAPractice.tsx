@@ -7,7 +7,7 @@ import {roleFamilyDetails,inferRoleFamily} from '@/lib/role-families';
 type Props={active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;authHeaders:()=>Promise<Record<string,string>>};
 const categoryOptions:Category[]=['technical','behavioral','system_design','coding'];
 
-/** Quick, non-coding interviews inside the existing practice studio. */
+/** Lets candidates generate and answer short prompts and scenarios inside the practice studio. */
 export default function RoleQAPractice({active,onChange,authHeaders}:Props){
  const family=roleFamilyDetails(active.profile.roleFamily||inferRoleFamily(active.profile.role));
  const [topic,setTopic]=useState('');
@@ -19,11 +19,14 @@ export default function RoleQAPractice({active,onChange,authHeaders}:Props){
  const [index,setIndex]=useState(0);
  const [revealed,setRevealed]=useState(false);
  const [filter,setFilter]=useState<'all'|'short'|'scenario'>('all');
+ // Treat older questions without a format as scenarios so they remain visible under that filter.
  const pool=useMemo(()=>active.data.questions.filter(q=>filter==='all'||(q.format||'scenario')===filter),[active.data.questions,filter]);
  const current=pool[Math.min(index,Math.max(0,pool.length-1))];
  const [drafts,setDrafts]=useState<Record<string,string>>({});
  const answer=current?drafts[current.id]??active.answers[`qa:${current.id}`]??'':'';
+ // Persist a short-answer draft and completion marker under the Q&A-specific key.
  const save=(q:Question)=>onChange(w=>({...w,answers:{...w.answers,[`qa:${q.id}`]:drafts[q.id]??w.answers[`qa:${q.id}`]??''},completed:{...w.completed,[`qa:${q.id}`]:true}}));
+ // Request original practice questions, append them to the workspace, then jump to the new set.
  const addQuestions=async()=>{
   if(topic.trim().length<2){setError('Choose a topic or select a suggested skill.');return;}
   setGenerating(true);setError('');setMessage('');
@@ -37,6 +40,7 @@ export default function RoleQAPractice({active,onChange,authHeaders}:Props){
    setRevealed(false);setMessage(`${added.length} new ${format==='short'?'quick Q&A':'scenario'} questions saved to your workspace. These are role-aligned practice, not verified employer questions.`);
   }catch(err){setError(err instanceof Error?err.message:'Question generation failed.');}finally{setGenerating(false);}
  };
+ // Save the current answer before moving within the filtered set and hide the prior reference answer.
  const next=(direction:number)=>{if(current)save(current);setIndex(i=>Math.min(Math.max(0,i+direction),Math.max(0,pool.length-1)));setRevealed(false);};
  return <section className="pc-qa" aria-label="Short answers and role-specific interview Q&A">
   <div className="pc-qa-intro"><span className="rride-eyebrow"><BookOpen size={14}/> NON-CODING INTERVIEW PRACTICE</span><h3>Quick questions. Strong answers.</h3><p>Practice knowledge checks and workplace scenarios for <strong>{active.profile.role}</strong> in {family.label}. No coding required.</p></div>

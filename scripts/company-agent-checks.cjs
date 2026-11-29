@@ -1,11 +1,13 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');const Module=require('node:module');
 const ts=require('typescript');const root=path.resolve(__dirname,'..');
+// Transpile a source module in memory and substitute provider dependencies by import path.
 function load(rel,imports={}){
  const f=path.join(root,rel),source=fs.readFileSync(f,'utf8');
  const js=ts.transpileModule(source,{fileName:f,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const m=new Module(f,module);m.filename=f;m.paths=module.paths;m.require=(id)=>id in imports?imports[id]:require(id);m._compile(js,f);return m.exports;
 }
+// Use the production parsers and error types with an offline provider fixture.
 const aiErrors=load('lib/ai-errors.ts');
 const agent=load('lib/company-research-agent.ts',{'./ai-errors':aiErrors,'./server':{extractText:r=>r.output_text||r.output.filter(x=>x.type==='message').flatMap(x=>x.content||[]).map(x=>x.text||'').join('\n'),openAI:async()=>{throw Error('No live calls in tests');}}});
 const groq=load('lib/groq.ts',{'./ai-errors':aiErrors});
@@ -16,6 +18,7 @@ for(const url of ['http://company.com/careers','javascript:alert(1)','https://12
 }
 assert.equal(agent.safePublicUrl('https://www.example.org/path?q=1#footer'),'https://www.example.org/path?q=1');
 const narrative="Company Alpha builds warehouse software. [1]\n\nAn applicant reported an interview question: 'How would you design a queue?' [2]";
+// Attach the exact narrative offsets of a citation marker to the simulated provider response.
 const cited=(url,title,token)=>({type:'url_citation',url,title,start_index:narrative.indexOf(token),end_index:narrative.indexOf(token)+token.length});
 const response={output:[{type:'web_search_call',action:{sources:[{url:'https://injected.example.org/NO_CITATION',title:'Discovered only'}]}},{type:'message',content:[{type:'output_text',text:narrative,annotations:[cited('https://company-alpha.example.org/about','Company Alpha','[1]'),cited('https://interviews.example.org/alpha','Firsthand report','[2]')]}]}]};
 const extracted=agent.extractCitationEvidence(response,narrative);
@@ -31,6 +34,7 @@ const valid=agent.validateSynthesis(structured,extracted.evidence,narrative);
 assert.equal(valid.findings.length,2);assert.equal(valid.topics.length,1);assert.equal(valid.reportedQuestions.length,1);
 const profile={company:'Company Alpha',role:'Developer',companyUrl:'',jobUrl:'',level:'Junior',stack:['SQL'],jobDescription:'Experience with SQL',background:'SECRET CANDIDATE RESUME NOT FOR RESEARCH',depth:'focused'};
 
+// Exercise provider selection, source verification, and interview generation without network calls.
 async function checkTavilyProvider(){
  const envKeys=['TAVILY_API_KEY','GROQ_API_KEY','OPENAI_API_KEY','RESEARCH_PROVIDER','GROQ_RESEARCH_MODEL','GROQ_ASSESSMENT_MODEL'];
  const originalEnv=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
@@ -74,6 +78,7 @@ async function checkTavilyProvider(){
    askInterviewer:[],
    studyPlan:Array.from({length:7},(_,index)=>({day:index+1,title:`Study session ${index+1}`,focus:'SQL',tasks:['Work through a query example.']}))
   };
+  // Route search, audit, and assessment calls to their fixtures and check what leaves the app.
   global.fetch=async (target,options)=>{
    const body=JSON.parse(options.body);
    assert.equal(options.cache,'no-store');
@@ -146,6 +151,7 @@ async function checkTavilyProvider(){
   assert.equal(result.data.questions[0].sourceUrl,'');
   assert.equal(result.data.questions[0].supportingSources[0],urls[1]);
 
+  // Simulate rate limiting with a sensitive response body to verify errors omit provider details.
   global.fetch=async()=>Response.json({error:{message:'SECRET body copied from prompt'}},{status:429});
   await assert.rejects(()=>groq.groqChat([{role:'user',content:'test'}]),error=>/usage or rate limit/.test(error.message)&&!error.message.includes('SECRET'));
   await assert.rejects(()=>selected.source(profile),error=>/usage or rate limit/.test(error.message)&&!error.message.includes('SECRET'));
@@ -155,8 +161,10 @@ async function checkTavilyProvider(){
  }
 }
 
+// Run the OpenAI-format evidence checks before exercising the optional provider.
 (async()=>{
  let callIndex=0;let seenSearchBody;
+ // Require a search-backed memo first and a schema-based evidence review second.
  const fakeCall=async body=>{
   callIndex++;
   if(callIndex===1){seenSearchBody=JSON.stringify(body);assert(seenSearchBody.includes('web_search'));return response;}
@@ -176,10 +184,13 @@ async function checkTavilyProvider(){
  const splitResponse={output:[response.output[0],{type:'message',content:[{type:'output_text',text:'Initial segment.'},response.output[1].content[0]]}]};
  const splitEvidence=agent.extractCitationEvidence(splitResponse,split);
  assert.equal(split.slice(splitEvidence.citations[0].startIndex,splitEvidence.citations[0].endIndex),'[1]');
+ // Simulate a provider returning a memo without calling its search tool.
  const noSearch=async()=>({output:[{type:'message',content:[{type:'output_text',text:narrative,annotations:[]}]}]});
  await assert.rejects(()=>agent.runCompanyResearchAgent(profile,noSearch),/did not run its search tool/);
+ // Simulate a successful search that produced no citeable evidence.
  const noCitations=async()=>({output:[{type:'web_search_call'},{type:'message',content:[{type:'output_text',text:'Company data',annotations:[]}]}]});
  await assert.rejects(()=>agent.runCompanyResearchAgent(profile,noCitations),/no usable source citations/);
+ // Simulate an audit that cannot confirm which employer the sources describe.
  const mistaken=async body=>body.tools?response:{output_text:JSON.stringify({...structured,identityConfirmed:false})};
  await assert.rejects(()=>agent.runCompanyResearchAgent(profile,mistaken),/could not establish/);
  await checkTavilyProvider();

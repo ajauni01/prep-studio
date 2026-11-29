@@ -9,7 +9,7 @@ const schema={type:'object',additionalProperties:false,properties:{
  betterQuestion:S,simulatedResponse:S,followUp:S
 },required:['score','verdict','strengths','improvements','betterQuestion','simulatedResponse','followUp']};
 
-/** Evaluates what the candidate asks the hiring panel; role-plays a clearly hypothetical reply. */
+/** Assess the question a candidate asks the hiring panel and supply a clearly hypothetical example reply. */
 export async function POST(request:Request){
  const auth=await authorize(request);
  if(!auth.ok)return respondError(auth.message,auth.status);
@@ -26,6 +26,7 @@ export async function POST(request:Request){
  if(question.length<8)return respondError('Ask a meaningful question first.');
  if(!await checkLimit(auth.identifier,'feedback',request))return respondError('Daily AI coaching limit reached.',429);
  try{
+  // Use the same coaching fields for prompted JSON and strict structured responses.
   if(!process.env.OPENAI_API_KEY){
     const prompt=`Return JSON ONLY with score,verdict,strengths:string[],improvements:string[],betterQuestion:string,simulatedResponse:string,followUp:string. Assess candidate's question to an interviewer for ${role} at ${company}. Evaluate specificity and curiosity, NEVER fabricate company insider knowledge. Hypothetical answer MUST start 'Illustrative interviewer reply (not a verified company statement):'. Topic:${theme}. Research:${research}. Suggested panel question:${reference}. Candidate asks:${question}`;
     const text=process.env.GROQ_API_KEY?await groqChat([{role:'system',content:'Coach candidate questions with hypothetical interviewer replies. JSON only.'},{role:'user',content:prompt}],{json:true,maxTokens:1500}):(await flexibleCoach(prompt,'Return JSON only',1500)).text;

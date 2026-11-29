@@ -2,8 +2,11 @@
 import type {GeneratedPack,Profile,Research} from './types';
 import type {RoadmapStrategy} from './roadmap-specialist';
 
+/** Compare question text consistently across capitalization and punctuation changes. */
 const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+/** Select the longer terms used to associate practice topics with audited evidence. */
 const terms=(v:string)=>normalize(v).split(' ').filter(t=>t.length>=3);
+/** Reject incomplete packs and update accepted packs in place with the audited source labels and findings. */
 export function reviewGeneratedPackage(data:GeneratedPack,profile:Profile,research:Research,strategy:RoadmapStrategy):GeneratedPack {
  if(!data||!Array.isArray(data.questions)||!Array.isArray(data.quiz)||!Array.isArray(data.askInterviewer)||!Array.isArray(data.studyPlan))
    throw new Error('The generated interview package is incomplete.');
@@ -18,8 +21,10 @@ export function reviewGeneratedPackage(data:GeneratedPack,profile:Profile,resear
    known.add(k);
  }
  const reports=research.reportedQuestions||[];
+ // Reported status requires the question text to match an audited report at the same source URL.
  const reportMatches=(q:typeof data.questions[number])=>reports.some(r=>r.sourceUrl===q.sourceUrl&&normalize(r.question)===normalize(q.question));
  const evidenceById=new Map((research.evidence||[]).map(e=>[e.id,e]));
+ // Related sources can support a topic even when the question itself is role-aligned practice.
  data.questions=data.questions.map(q=>{
    const reported=q.confidence==='publicly reported'&&!!q.sourceUrl&&reportMatches(q);
    const topic=new Set(terms(q.topic||''));

@@ -1,12 +1,13 @@
 import {createSupabaseAdminClient,supabaseAdminConfigured} from '@/lib/supabase-server';
 import {requireAdmin,isBootstrapAdmin,isSuperAdminEmail,uuidValid,noStore} from '@/lib/roles';
 export const runtime='nodejs';
-/** Only the verified super administrator can change delegated roles. */
+/** Grant or revoke delegated admin access after verifying the super administrator and target account. */
 export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){
  let admin;
  try{admin=await requireAdmin(request);}catch{return Response.json({error:'Role verification unavailable.'},{status:503,headers:noStore});}
  if(admin?.role!=='super_admin')return Response.json({error:'Super administrator access required.'},{status:403,headers:noStore});
  const {id}=await params;
+ // Roles assigned through server settings cannot be changed through this endpoint.
  if(!uuidValid(id))return Response.json({error:'Invalid account ID.'},{status:400,headers:noStore});
  if(id.toLowerCase()===admin.id.toLowerCase())return Response.json({error:'You cannot change your own admin role.'},{status:403,headers:noStore});
  if(isBootstrapAdmin(id))return Response.json({error:'Bootstrap administrators are managed in server settings.'},{status:403,headers:noStore});
@@ -22,6 +23,7 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
   if(findError && findError.status!==404)throw findError;
   if(!target?.user||target.user.is_anonymous)return Response.json({error:'Account not found.'},{status:404,headers:noStore});
   if(isSuperAdminEmail(target.user.email))return Response.json({error:'The super administrator account is protected.'},{status:403,headers:noStore});
+  // Upsert allows newly registered accounts without a delegated role row to receive one.
   const {error}=await db.from('user_roles').upsert({user_id:id,role,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   if(error)throw error;
   return Response.json({user:{id,role}},{headers:noStore});

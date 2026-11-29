@@ -5,13 +5,16 @@ import { supabasePublicConfigured } from './supabase-config';
 import { createSupabaseAdminClient, createSupabaseUserClient, getAuthenticatedUser, isAllowedPrepStudioTester, supabaseAdminConfigured } from './supabase-server';
 import { AIRequestError, aiErrorMessage, aiProviderError } from './ai-errors';
 
+/** Return the JSON error shape expected by API clients with the accompanying HTTP status. */
 export function respondError(message: string, status = 400) {
   return Response.json({ error: message }, { status });
 }
 
+/** Normalize untrusted profile fields before building prompts. Reject requests missing a company or role. */
 export function cleanProfile(value: unknown): Profile | null {
   if (!value || typeof value !== "object") return null;
   const x = value as Record<string,unknown>;
+  // Read optional text fields consistently and keep each one within its own input budget.
   const str = (key:string,max:number) => typeof x[key] === "string" ? (x[key] as string).trim().slice(0,max) : "";
   const company = str("company",120), role = str("role",120);
   if (company.length < 2 || role.length < 2) return null;
@@ -32,6 +35,7 @@ export function cleanProfile(value: unknown): Profile | null {
 }
 
 type Check = { ok:true; identifier:string } | {ok:false; message:string;status:number};
+/** Check access to AI and execution routes and return the identity used for daily quota checks. */
 export async function authorize(request:Request):Promise<Check> {
   if(supabasePublicConfigured()){
     const user=await getAuthenticatedUser(request);
@@ -58,9 +62,11 @@ const dailyLimits = {
   execute: ['DAILY_EXECUTION_LIMIT', 80],
   audio: ['DAILY_AUDIO_LIMIT', 20],
 } as const;
+/** Check for a configured shared quota backend without sending a request to it. */
 export function distributedRateLimitConfigured() {
   return supabasePublicConfigured() || supabaseAdminConfigured() || Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 }
+/** Consume the caller's daily allowance for one request type and deny access if shared accounting fails. */
 export async function checkLimit(identifier:string, kind:keyof typeof dailyLimits, request:Request):Promise<boolean> {
   const [setting, defaultLimit] = dailyLimits[kind];
   const configured = Number(process.env[setting] || defaultLimit);
@@ -97,17 +103,20 @@ export async function checkLimit(identifier:string, kind:keyof typeof dailyLimit
     } catch { return false; }
   }
   if (process.env.NODE_ENV === 'production') return false;
+  // The in-memory counter is suitable only for local development because it is isolated per process.
   const count = (localCounts.get(key)||0)+1;
   localCounts.set(key,count);
   return count <= limit;
 }
 
+/** Read OpenAI's aggregate text or join the message text blocks while ignoring tool activity. */
 export function extractText(json:unknown):string {
   const r = json as {output_text?:string; output?: Array<{type:string;content?:Array<{type:string;text?:string}>}>};
   if (r.output_text) return r.output_text;
   return (r.output||[]).filter(item=>item.type==="message").flatMap(item=>item.content||[]).filter(c=>c.type==="output_text").map(c=>c.text||"").join("\n");
 }
 
+/** Send a bounded, non-stored Responses API request and reject provider failures or incomplete output. */
 export async function openAI(body:Record<string,unknown>, timeoutMs=105000):Promise<Record<string,unknown>> {
   if (!process.env.OPENAI_API_KEY) throw new AIRequestError("OpenAI is not configured.");
   const response = await fetch("https://api.openai.com/v1/responses", {
@@ -120,6 +129,7 @@ export async function openAI(body:Record<string,unknown>, timeoutMs=105000):Prom
   return json;
 }
 
+/** Give server routes the shared user-facing message for an AI request error. */
 export function errorMessage(error:unknown) {
   return aiErrorMessage(error);
 }

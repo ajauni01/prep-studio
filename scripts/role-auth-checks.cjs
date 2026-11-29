@@ -1,7 +1,9 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');const path=require('node:path');const Module=require('node:module');
 const ts=require('typescript');
+// Read modules and source-level authorization contracts relative to the repository root.
 const root=path.resolve(__dirname,'..'),read=rel=>fs.readFileSync(path.join(root,rel),'utf8');
+// Run the original role or route code with test-specific identity and database dependencies.
 function load(rel,imports={}){
  const f=path.join(root,rel),js=ts.transpileModule(read(rel),{fileName:f,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const m=new Module(f,module);m.filename=f;m.paths=module.paths;m.require=(name)=>imports[name]||require(name);m._compile(js,f);return m.exports;
@@ -13,22 +15,28 @@ const accountRoles=load('lib/account-roles.ts');
 const roleState=new Map([[alice,'admin'],[bob,'user']]);
 let lookups=0;
 const db={
+ // Start a role lookup and assert that it uses the delegated-role table.
  from(table){
   assert.equal(table,'user_roles');
+  // Require the query to select the role field.
   return {select(col){
    assert.equal(col,'role');
+   // Scope the role lookup to the requested account ID.
    return {eq(field,id){
     assert.equal(field,'user_id');
+    // Count live lookups and simulate either a delegated role row or an account without one.
     return {maybeSingle:async()=>{lookups++;return {data:roleState.has(id)?{role:roleState.get(id)}:null,error:null};}};
    }};
   }};
  }
 };
 let activeUser=null;
+// Provide a controllable authenticated user and a user-scoped role lookup.
 const roles=load('lib/roles.ts',{'server-only':{},'./account-roles':accountRoles,'./supabase-server':{
  createSupabaseUserClient:request=>{assert(request instanceof Request);return db;}, getAuthenticatedUser:async()=>activeUser,
  isAccountUuid:value=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 }});
+// Verify regular roles, bootstrap and verified admin access, and guarded role updates.
 async function main(){
  const roleRequest=new Request('https://local.test/api/auth/role');
  for(const setting of settings)delete process.env[setting];
@@ -68,6 +76,7 @@ async function main(){
  // Exercise protected role-change API, not just its source strings.
  const adminId=alice,subjectId=bob;
  let didWrite=false;
+ // Construct a role-change handler with a chosen caller and target email and record any write.
  const routeFor=(identity,targetEmail)=>load('app/api/admin/users/[id]/route.ts',{
   '@/lib/roles':{
    requireAdmin:async()=>identity,
@@ -81,7 +90,9 @@ async function main(){
    from:()=>({upsert:async(input)=>{didWrite=true;assert.equal(input.user_id,subjectId);assert.equal(input.role,'admin');return {error:null};}})
   })}
  });
+ // Create a JSON role-change request for the account under test.
  const updateReq=(role)=>new Request('https://local.test/api/admin/users/'+subjectId,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
+ // Match the asynchronous route parameters expected by the dynamic PATCH handler.
  const idParams=id=>({params:Promise.resolve({id})});
  const superAdmin={id:adminId,role:'super_admin'};
  assert.equal((await routeFor(null).PATCH(updateReq('admin'),idParams(subjectId))).status,403);
@@ -99,6 +110,7 @@ async function main(){
  console.log('PASS: default user, verified super admin, delegated role changes, protected accounts, role routing, admin API authorization and personal referral links.');
 }
 
+// Check stable opaque invitation codes and enforce the configured HTTPS origin rules.
 async function checkReferralLinks() {
  const {getReferralLink,isReferralCode}=load('lib/referrals.ts');
  const site=process.env.NEXT_PUBLIC_SITE_URL;
@@ -132,6 +144,7 @@ async function checkReferralLinks() {
  }
 }
 
+// Verify that admin email ownership requires an accepted method and a matching confirmed email.
 async function checkVerifiedAuthMethods(){
  const server=load('lib/supabase-server.ts',{
   'server-only':{},
@@ -139,10 +152,12 @@ async function checkVerifiedAuthMethods(){
  });
  let user={id:alice,email:'owner@example.test',email_confirmed_at:'2026-11-28T10:00:00Z'};
  const originalFetch=globalThis.fetch;
+ // Return the current server-verified fixture identity from the Auth user endpoint.
  globalThis.fetch=async url=>{
   assert.equal(url,'https://supabase.example/auth/v1/user');
   return Response.json(user);
  };
+ // Build a bearer claim fixture for a selected authentication method and email.
  const identity=(method,email=user.email)=>{
   const claims=Buffer.from(JSON.stringify({email,amr:[{method}]})).toString('base64url');
   return server.getAuthenticatedUser(new Request('https://local.test',{headers:{Authorization:`Bearer header.${claims}.signature`}}));

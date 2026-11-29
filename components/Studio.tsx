@@ -53,15 +53,21 @@ const NAV: {label:string;items:{id:View;icon:typeof Layers3}[]}[] = [
  ]},
 ];
 const CAT_LABEL:Record<Category,string>={technical:"Technical",behavioral:"Behavioral",coding:"Coding",system_design:"System design"};
+/** Format a workspace date in the browser’s locale, falling back to the input if formatting throws. */
 const fmtDate=(value:string)=>{try{return new Date(value).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});}catch{return value;}};
+/** Display a readable label when the candidate has yet to set an interview date. */
 const safeDate=(value:string)=>value?fmtDate(value):"Not scheduled";
+/** Fit titles in compact layouts by trimming the cut point and marking omitted text. */
 const excerpt=(text:string,max=140)=>text.length>max?text.slice(0,max).trim()+"…":text;
 
+/** Download an already serialized export from memory as a file in the browser. */
 function DownloadText(filename:string,text:string,mime="text/markdown"){
  const blob=new Blob([text],{type:mime+";charset=utf-8"});
  const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;a.click();
+ // Give the browser time to start the download before releasing the object URL.
  setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
+/** Export research, practice material, and the selected roadmap as one printable study packet. */
 function toMarkdown(w:PrepWorkspace){
  const parts=[`# ${w.profile.company} — ${w.profile.role}\n`,
   `Generated: ${fmtDate(w.createdAt)}  |  Tech stack: ${w.profile.stack.join(", ")}\n`,
@@ -82,20 +88,25 @@ function toMarkdown(w:PrepWorkspace){
  return parts.join("\n\n");
 }
 
+/** Use the same product mark in the workspace header and the compact footer. */
 function Brand({compact=false}:{compact?:boolean}){
  return <div className="brand-lockup"><span className="brand-mark"><Layers3 size={20} strokeWidth={2.6}/></span>{!compact&&<span>prep<span className="brand-bright">studio</span></span>}</div>;
 }
+/** Explain why a view has no content and optionally provide a way to fill it. */
 function EmptyStatus({icon:Icon,title,description,action}:{icon:typeof Layers3;title:string;description:string;action?:ReactNode}){
  return <div className="empty"><span className="empty-icon"><Icon size={25}/></span><h3>{title}</h3><p>{description}</p>{action}</div>;
 }
+/** Render a short status or category label using one of the workspace color treatments. */
 function Pill({children,tone="default"}:{children:ReactNode;tone?:"default"|"green"|"violet"|"amber"}){
  return <span className={`pill pill-${tone}`}>{children}</span>;
 }
+/** Show a web source alongside its host and open it in a separate tab. */
 function SourceLink({url,title}:{url:string;title:string}){
  if(!/^https?:\/\//.test(url))return null;
  let domain=url;try{domain=new URL(url).hostname.replace(/^www\./,"");}catch{}
  return <a className="source-link" href={url} target="_blank" rel="noopener noreferrer"><span><Globe2 size={15}/><strong>{excerpt(title,92)}</strong><small>{domain}</small></span><ExternalLink size={15}/></a>;
 }
+/** Insert links at their citation offsets, skipping invalid or overlapping ranges. */
 function ResearchText({research}:{research:Research}){
  const content=research.narrative;
  const citations=(research.citations||[]).filter(c=>c.startIndex>=0&&c.endIndex<=content.length&&c.endIndex>c.startIndex).sort((a,b)=>a.startIndex-b.startIndex);
@@ -112,17 +123,21 @@ function ResearchText({research}:{research:Research}){
 
 type StudioAccount = { session:Session|null; ownerKey:string; signal:AbortSignal; revision:number };
 
+/** Show a loading state while the session and account-specific cache are being resolved. */
 function StudioLoading({landingDetails}:{landingDetails?:ReactNode}){
  return <><div className="pc-studio-loading" role="status">Opening Prep Studio…</div>{landingDetails}</>;
 }
 
+/** Track the current Supabase session and isolate the workspace tree when account ownership changes. */
 export default function Studio({landingDetails}:{landingDetails?:ReactNode}={}){
  const [account,setAccount]=useState<StudioAccount|null>(null);
+ // Keep each owner and its abort controller together for the lifetime of the auth subscription.
  useEffect(()=>{
   let ownerKey='guest';
   let controller=new AbortController();
   let revision=0;
   let stopped=false;
+  /** Abort work and clear the previous signed-in account cache when ownership changes. */
   const openAccount=(session:Session|null)=>{
    if(stopped)return;
    const nextOwner=session?.user.id||'guest';
@@ -147,12 +162,15 @@ export default function Studio({landingDetails}:{landingDetails?:ReactNode}={}){
   return()=>{stopped=true;controller.abort();authObserver?.data.subscription.unsubscribe();};
  },[]);
  if(!account)return <StudioLoading landingDetails={landingDetails}/>;
+ // A new revision remounts the workspace controls without reusing the previous owner’s draft state.
  return <AccountStudio key={account.revision} account={account} landingDetails={landingDetails}/>;
 }
 
+/** Coordinate workspace views, inputs, cloud sync, and requests for one account or guest session. */
 function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDetails?:ReactNode}){
  const {session,ownerKey,signal}=account;
  const accessToken=session?.access_token;
+ // Bind database requests to the access token of the session that created them.
  const workspaceClient=useMemo(()=>accessToken?createWorkspaceClient(accessToken):null,[accessToken]);
  const [hydrated,setHydrated]=useState(false);
  const [cacheOwner,setCacheOwner]=useState<string|null>(null);
@@ -197,10 +215,12 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const active=workspaces.find(w=>w.id===activeId)||null;
  const selectedResume=mockResume?.workspaceId===active?.id?mockResume:null;
  const onboardingKey=session?.user.id?`roleready:onboarding-done:${session.user.id}`:"roleready:onboarding-done:guest";
+ // Read the completion flag after mounting, when browser storage is available.
  useEffect(()=>{
    if(!hydrated)return;
    try{setOnboardingDone(localStorage.getItem(onboardingKey)==="yes");}catch{setOnboardingDone(false);}
  },[hydrated,onboardingKey]);
+ // Fetch the role used to show account controls. Privileged API requests enforce their own access checks.
  useEffect(()=>{
   if(!accessToken){setAccountRole('guest');return;}
   let cancelled=false;
@@ -209,21 +229,26 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    .catch(()=>{if(!cancelled)setAccountRole('guest');});
   return()=>{cancelled=true;};
  },[accessToken,signal]);
+ /** Persist onboarding completion for this owner and clear the temporary replay state. */
  const completeOnboarding=()=>{localStorage.setItem(onboardingKey,"yes");setOnboardingDone(true);setForceOnboarding(false);};
 
  const bookmarked=active?Object.values(active.bookmarks).filter(Boolean).length:0;
+ // Use a stored roadmap when available and generate a seven-day default for older workspaces.
  const currentRoadmap=active?(active.roadmaps?.[active.activeRoadmapId||'']||makeRoadmap(active,7,active.profile.interviewStyle||'mixed')):null;
  const roadmapProgress=currentRoadmap?countRoadmap(currentRoadmap):{done:0,total:0};
  const nextDay=currentRoadmap?.days.find(day=>day.items.some(item=>!item.completed));
  const nextTopic=nextDay?.items.find(item=>!item.completed);
  const canRehearse=Boolean(active&&(active.data.questions.length||active.data.askInterviewer.length));
 
+ /** Display a short confirmation or recoverable error without changing the current view. */
  const notice=(s:string)=>{setToast(s);setTimeout(()=>setToast(""),4000);};
+ // Read service availability and restore the optional access code kept in this browser tab.
  useEffect(()=>{
   setHydrated(true);
   fetch("/api/status",{cache:"no-store",signal}).then(r=>r.json()).then(setApi).catch(()=>{});
   setAccessCode(sessionStorage.getItem("roleready:access-code")||"");
  },[signal]);
+ // Load the owner’s cached workspaces and selection before enabling writes.
  useEffect(()=>{
   if(!hydrated||signal.aborted)return;
   try{
@@ -236,10 +261,12 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   }catch{setWorkspaces([]);setActiveId("");}
   setCacheOwner(ownerKey);
  },[ownerKey,hydrated,signal]);
+ // Write local changes only after loading the cache for the active owner.
  useEffect(()=>{
   if(!hydrated||cacheOwner!==ownerKey||signal.aborted)return;
   try{localStorage.setItem(`roleready:workspaces:${ownerKey}`,JSON.stringify(workspaces));localStorage.setItem(`roleready:active:${ownerKey}`,activeId);}catch{notice("Browser storage is full. Export a backup of your workspaces.");}
  },[workspaces,activeId,hydrated,cacheOwner,ownerKey,signal]);
+ // Merge cloud workspaces by ID and keep the newest update for each record.
  useEffect(()=>{
   if(!workspaceClient||!hydrated||cacheOwner!==ownerKey||signal.aborted)return;
   let cancelled=false;
@@ -255,6 +282,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   });
   return()=>{cancelled=true;};
  },[workspaceClient,ownerKey,hydrated,cacheOwner,signal]);
+ // Debounce cloud sync so typing an answer does not cause a write on each keystroke.
  useEffect(()=>{
   if(!workspaceClient||!hydrated||cacheOwner!==ownerKey||!workspaces.length||signal.aborted)return;
   const timeout=setTimeout(()=>{
@@ -264,34 +292,46 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   },1400);
   return()=>clearTimeout(timeout);
  },[workspaces,workspaceClient,ownerKey,hydrated,cacheOwner,signal]);
+ // Derive elapsed time from the start timestamp so a delayed interval does not lose seconds.
  useEffect(()=>{
   if(!quizStarted)return;
+  /** Refresh the displayed quiz timer in whole seconds. */
   const fn=()=>setQuizElapsed(Math.floor((Date.now()-quizStartAt)/1000));
   fn();const handle=setInterval(fn,1000);return()=>clearInterval(handle);
  },[quizStarted,quizStartAt]);
+ /** Open the native account dialog as soon as its element mounts. */
  const openAccountDialog=useCallback((dialog:HTMLDialogElement|null)=>{
   if(dialog&&!dialog.open)dialog.showModal();
  },[]);
+ // Browser history can restore this page without a fresh mount after the Google handoff.
  useEffect(()=>{
+  /** Re-enable sign-in when the browser shows this page again after an OAuth handoff. */
   const resetSignIn=()=>setAuthLoading(false);
   window.addEventListener("pageshow",resetSignIn);
   return()=>window.removeEventListener("pageshow",resetSignIn);
  },[]);
 
+ /** Apply an edit by workspace ID and stamp it for cache and cloud reconciliation. */
  const updateWorkspace=useCallback((id:string,fn:(w:PrepWorkspace)=>PrepWorkspace)=>{
   if(signal.aborted)return;
   setWorkspaces(prev=>prev.map(w=>w.id===id?{...fn(w),updatedAt:new Date().toISOString()}:w));
  },[signal]);
+ /** Apply an edit to the workspace that was active when the caller was rendered. */
  const patchCurrent=(fn:(w:PrepWorkspace)=>PrepWorkspace)=>{if(active)updateWorkspace(active.id,fn);};
+ /** Open a workspace view, close mobile navigation, and clear the previous view’s error. */
  const go=(v:View)=>{setView(v);setMobileMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});};
+ /** Select a different workspace and reset the prior quiz draft and practice selection. */
  const pickWorkspace=(id:string)=>{setActiveId(id);go("overview");setQuizStarted(false);setQuizDraft({});setPracticeId("");};
+ /** Create a sample workspace visitors can explore without running a research request. */
  const loadDemo=()=>{completeOnboarding();const w=makeDemoWorkspace();setWorkspaces(prev=>[w,...prev]);setActiveId(w.id);go("overview");notice("Illustrative demo loaded. Create a company research to see live sources.");};
+ /** Add a skill, deduplicating case-insensitively and keeping at most 18 skills. */
  const addStack=(raw:string)=>{
   const stack=raw.trim().replace(/,$/,"");if(!stack)return;
   if(form.stack.some(s=>s.toLowerCase()===stack.toLowerCase())){setStackInput("");return;}
   if(form.stack.length>=18){notice("Up to 18 technologies per workspace.");return;}
   setForm(f=>({...f,stack:[...f.stack,stack]}));setStackInput("");
  };
+ /** Build headers for the current session, or use the tab’s access code if one is present. */
  const authHeaders=useCallback(async():Promise<Record<string,string>>=>{
   signal.throwIfAborted();
   const headers:Record<string,string>={"Content-Type":"application/json"};
@@ -299,10 +339,12 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   else if(accessCode)headers["x-access-code"]=accessCode;
   return headers;
  },[accessCode,accessToken,signal]);
+ /** Read, upload, or delete a saved résumé for one workspace and return any extracted text. */
  const requestMockResume=useCallback(async(workspaceId:string,method:"GET"|"POST"|"DELETE",requestSignal:AbortSignal,file?:File)=>{
   const headers=await authHeaders();
   let body:FormData|undefined;
   if(file){
+   // The browser supplies the multipart boundary for file uploads.
    delete headers["Content-Type"];
    body=new FormData();
    body.set("resume",file);
@@ -317,6 +359,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   if(typeof data?.text!=="string")throw new Error("Could not load your résumé. Please try again.");
   return data.text;
  },[authHeaders]);
+ // Fetch the saved excerpt for the open mock interview and cancel the read after leaving.
  useEffect(()=>{
   if(view!=="voice"||!activeId||!accessToken||mockResumeMutation)return;
   const controller=new AbortController();
@@ -328,6 +371,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   });
   return()=>controller.abort();
  },[view,activeId,accessToken,signal,requestMockResume,mockResumeMutation,mockResumeRetry]);
+ /** Serialize résumé changes so uploads and removals cannot race workspace deletion in this tab. */
  const changeMockResume=async(workspaceId:string,file?:File)=>{
   if(mockResumeLock.current)return;
   mockResumeLock.current=true;
@@ -345,6 +389,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    if(!signal.aborted)setMockResumeMutation(null);
   }
  };
+ /** Import extracted résumé text into the plan form without saving the original file. */
  const uploadResume=async(file:File)=>{
   setResumeLoading(true);setError("");setResumeFileName("");
   try{
@@ -357,12 +402,14 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:'Unable to read the selected file.');}
   finally{if(!signal.aborted)setResumeLoading(false);}
  };
+ /** Build and open a local study plan from the candidate’s company and job title. */
  const createSelfGuided=(profile:Profile)=>{
   if(profile.company.trim().length<2||profile.role.trim().length<2){setError("Enter the company name and job title to continue.");return;}
   const workspace=makeSelfGuidedWorkspace(profile);
   setWorkspaces(previous=>[workspace,...previous]);setActiveId(workspace.id);go("overview");
   notice("Your self-guided interview plan is ready.");
  };
+ /** Request researched interview material and start a new workspace when generation succeeds. */
  const runGenerate=async()=>{
   if(!form.company.trim()||!form.role.trim()){setError("Enter the company name and job role to begin.");return;}
   setPending(true);setError("");
@@ -375,6 +422,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to prepare the interview.");}
   finally{if(!signal.aborted)setPending(false);}
  };
+ /** Evaluate a drafted answer and attach the feedback to that question in its workspace. */
  const askFeedback=async(q:Question)=>{
   if(!active)return;
   const answer=(active.answers[q.id]||"").trim();
@@ -388,7 +436,9 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Feedback failed.");}
   finally{if(!signal.aborted)setGrading(false);}
  };
+ /** Copy content to the clipboard and prompt manual copying if that fails. */
  const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);notice("Copied to clipboard.");}catch{notice("Copy failed. Try selecting the text manually.");}};
+ /** Start Google OAuth and keep the loading state active while the browser leaves the app. */
  const onGoogleLogin=async()=>{
   if(!supabase||!googleSignInAvailable||authLoading)return;
   setAuthLoading(true);setAuthNotice("");
@@ -400,10 +450,12 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    setAuthNotice("Google sign-in is unavailable. Please try again.");
   }
  };
+ /** Open the account dialog with any previous authentication error cleared. */
  const showAccountDialog=()=>{
   setAuthNotice("");
   setShowAuth(true);
  };
+ /** Sign out of this browser session and let the auth subscription return the app to guest state. */
  const signOut=async()=>{
   if(!supabase||signingOut)return;
   setSigningOut(true);
@@ -416,6 +468,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    setSigningOut(false);
   }
  };
+ /** After confirmation, remove the workspace’s cloud résumé and row before clearing the local copy. */
  const deleteCurrent=async()=>{
   if(!active||mockResumeLock.current||!confirm(`Delete ${active.profile.company}, its saved résumé and all saved answers? This cannot be undone.`))return;
   const id=active.id;
@@ -437,6 +490,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   setWorkspaces(prev=>prev.filter(w=>w.id!==id));setActiveId("");go("create");
   notice("Workspace deleted.");
  };
+ /** Import one or more exported workspaces and replace local records with matching IDs. */
  const importWorkspaces=async(file:File)=>{
   try{
    const text=await file.text();signal.throwIfAborted();const value=JSON.parse(text);const records:Array<PrepWorkspace>=Array.isArray(value)?value:[value];
@@ -446,6 +500,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    setActiveId(valid[0].id);go("overview");notice(`Imported ${valid.length} workspace(s).`);
   }catch(e){if(!signal.aborted)notice(e instanceof Error?e.message:"Import failed.");}
  };
+ // Apply the category or saved filter before matching the query against topics, prompts, and scenarios.
  const filteredQuestions=useMemo(()=>{
   if(!active)return [];
   return active.data.questions.filter(q=>(filter==="all"||(filter==="saved"?active.bookmarks[q.id]:q.category===filter))&&
@@ -477,6 +532,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
     onSignIn={showAccountDialog}
     onExploreDemo={loadDemo}
     onPrepare={(p,mode)=>{
+     // Carry the reviewed profile into local plan creation or the prefilled research form.
      setForm(p);
      setResearchFirst(mode==="research");
      completeOnboarding();
@@ -523,6 +579,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
      <div className="create-grid pc-plan-grid">
       <section className="panel form-panel" aria-label="Interview details">
        <form onSubmit={e=>{
+        // Start the plan type the candidate selected, with the local option as the default.
         e.preventDefault();
         const submitter=(e.nativeEvent as SubmitEvent).submitter;
         if(submitter instanceof HTMLButtonElement&&submitter.value==="research"){

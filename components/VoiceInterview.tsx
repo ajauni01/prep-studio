@@ -19,6 +19,7 @@ const rounds=[
  {id:'ask',label:'Ask the panel',description:'Practice the questions you want to ask.',icon:MessageCircleQuestion},
 ] as const;
 
+/** Builds a bounded question queue for the selected round, including prompts for questions the candidate asks the panel. */
 function assembleQueue(workspace:PrepWorkspace,mode:Mode):SessionItem[]{
  if(mode==='ask')return workspace.data.askInterviewer.slice(0,8).map(q=>({id:q.id,topic:q.theme,prompt:`We are wrapping up your ${workspace.profile.role} interview at ${workspace.profile.company}. What would you like to ask us about ${q.theme.toLowerCase()}?`,ask:q}));
  const questions=workspace.data.questions.filter(q=>mode==='behavioral'?q.category==='behavioral':q.category!=='behavioral');
@@ -33,6 +34,7 @@ type Props={
  resumeUpload?:ReactNode;
 };
 
+/** Runs spoken mock rounds, from choosing a prompt to recording, reviewing feedback, or starting a live conversation. */
 export default function VoiceInterview({active,onChange,authHeaders,resumeContext,resumeUpload}:Props){
  const [mode,setMode]=useState<Mode>(()=>rounds.find(round=>assembleQueue(active,round.id).length)?.id??'technical');
  const [format,setFormat]=useState<Format>('answer');
@@ -56,26 +58,34 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  const chunks=useRef<Blob[]>([]);
  const startTime=useRef(0);
  const clipUrlRef=useRef<string|null>(null);
+ // Rebuild the interview queue when the round or its source questions and role context change.
  const queue=useMemo(()=>assembleQueue(active,mode),[active.data.questions,active.data.askInterviewer,active.profile.company,active.profile.role,mode]);
  const item=queue[index]||queue[0];
  const draftKey=`${mode}:${item?.id??''}`;
  const transcript=drafts[draftKey]??'';
+ // Store a draft under the current round and question so users can return to it.
  const setTranscript=(text:string)=>setDrafts(previous=>({...previous,[draftKey]:text}));
  const answerInProgress=recording||microphonePending||!!busy;
+ // Only the behavioral live coach receives the optional résumé context.
  const behavioralResume=mode==='behavioral'?resumeContext:undefined;
  const history=(active.voiceAttempts||[]).filter(a=>a.mode===mode).slice(-6).reverse();
  const supportsRecorder=typeof window!=='undefined'&&!!navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined';
  const speechSupported=typeof window!=='undefined'&&'speechSynthesis' in window;
 
+ // Revoke the browser-only playback URL before forgetting the recorded clip.
  const clearClip=useCallback(()=>{
   if(clipUrlRef.current){URL.revokeObjectURL(clipUrlRef.current);clipUrlRef.current=null;}
   setClip(null);
  },[]);
+ // Cancel browser speech and clear the speaking indicator.
  const stopSpeech=useCallback(()=>{if(typeof window!=='undefined'&&'speechSynthesis' in window)window.speechSynthesis.cancel();setReading(false);},[]);
+ // Stop an active recorder so its normal completion handler can assemble the recording.
  const stopRecorder=useCallback(()=>{if(recorder.current?.state==='recording')recorder.current.stop();},[]);
  useEffect(()=>{
+  // Scope requests and media resources to the mounted interview view.
   const controller=new AbortController();
   voiceScope.current=controller;
+  // Cancel pending requests and detach recorder callbacks before releasing microphone and playback resources.
   return()=>{
    controller.abort();
    if(recorder.current){
@@ -90,6 +100,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   };
  },[]);
  useEffect(()=>{
+  // Update the display from elapsed wall time and stop at the recording limit.
   if(!recording)return;
   const timer=setInterval(()=>{
    const n=Math.floor((Date.now()-startTime.current)/1000);
@@ -99,30 +110,36 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   return()=>clearInterval(timer);
  },[recording,stopRecorder]);
 
+ // Choose a different round, reset transient presentation state, and leave the saved drafts intact.
  const switchMode=(next:Mode)=>{
   if(next===mode||answerInProgress||requestingMicrophone.current)return;
   stopSpeech();clearClip();setMode(next);setIndex(0);setFeedback(null);setError('');setStatus('');setShowReference(false);
  };
+ // Move within the current queue when idle, clearing output tied to the previous question.
  const move=(next:number)=>{
   const target=Math.max(0,Math.min(queue.length-1,next));
   if(answerInProgress||requestingMicrophone.current||!queue.length||index===target)return;
   stopSpeech();clearClip();setIndex(target);setFeedback(null);setError('');setStatus('');setShowReference(false);
  };
+ // Switch between answering one prompt and a live mock session after any current work finishes.
  const switchFormat=(next:Format)=>{
   if(answerInProgress||requestingMicrophone.current||next===format)return;
   stopSpeech();
   setFormat(next);
  };
+ // Read a bounded prompt aloud with the selected pace and keep the playback indicator in sync.
  const speak=(text:string)=>{
   if(!speechSupported){setError('Text-to-speech is not available in this browser. You can read the prompt on screen.');return;}
   stopSpeech();
   const spoken=new SpeechSynthesisUtterance(text.slice(0,2800));
   spoken.lang='en-US';spoken.rate=pace;spoken.pitch=1;
+  // Track actual speech start and clear the indicator whether playback finishes or fails.
   spoken.onstart=()=>setReading(true);
   spoken.onend=()=>setReading(false);
   spoken.onerror=()=>setReading(false);
   setError('');window.speechSynthesis.speak(spoken);
  };
+ // Keep a browser replay clip, submit a valid audio recording, and populate the editable transcript.
  const transcribeBlob=async(blob:Blob,signal:AbortSignal)=>{
   if(signal.aborted)return;
   if(blob.size<500){setError('The recording was too short. Please speak for a few seconds and try again.');return;}
@@ -141,6 +158,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   }catch(e){if(!signal.aborted){setError(e instanceof Error?e.message:'Could not transcribe your recording. You can type the answer instead.');setStatus('');}}
   finally{if(!signal.aborted)setBusy(null);}
  };
+ // Request microphone access, choose a supported media type, and initialize capture.
  const startRecording=async()=>{
   const signal=voiceScope.current?.signal;
   if(!signal||signal.aborted)return;
@@ -155,8 +173,10 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
    const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t=>MediaRecorder.isTypeSupported(t));
    const next=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
    recorder.current=next;chunks.current=[];
+   // Collect recorder chunks and release microphone access immediately on recording failure.
    next.ondataavailable=e=>{if(e.data.size)chunks.current.push(e.data);};
    next.onerror=()=>{setError('Recording failed. Check your microphone permissions.');setRecording(false);stream.getTracks().forEach(t=>t.stop());};
+   // Release microphone tracks and pass the combined recording to transcription.
    next.onstop=()=>{
     setRecording(false);stream.getTracks().forEach(t=>t.stop());mediaStream.current=null;
     const blob=new Blob(chunks.current,{type:next.mimeType||'audio/webm'});
@@ -167,6 +187,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   }catch(e){if(!signal.aborted){mediaStream.current?.getTracks().forEach(track=>track.stop());mediaStream.current=null;setError(e instanceof Error?`Microphone unavailable: ${e.message}`:'Microphone permission denied. You can type your answer instead.');}}
   finally{requestingMicrophone.current=false;if(!signal.aborted)setMicrophonePending(false);}
  };
+ // Request feedback appropriate to the round and persist a bounded attempt history when review succeeds.
  const evaluate=async()=>{
   const signal=voiceScope.current?.signal;
   if(!signal||signal.aborted)return;
@@ -186,6 +207,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
   }catch(e){if(!signal.aborted){setStatus('');setError(e instanceof Error?e.message:'AI coaching failed.');}}
   finally{if(!signal.aborted)setBusy(null);}
  };
+ // Download the current prompt, answer, and feedback as a plain-text transcript.
  const saveTranscript=()=>{
   const text=[`# ${active.profile.company} — ${active.profile.role}`,`Mode: ${modeLabels[mode]}`,`Question: ${item?.prompt||''}`,`Context: ${item?.scenario||''}`,`Answer: ${transcript}`,`Feedback: ${feedback?.verdict||'Not graded'}`,`Score: ${feedback?.score??'Not graded'}`].join('\n\n');
   const blob=new Blob([text],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='prepstudio-voice-interview.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);

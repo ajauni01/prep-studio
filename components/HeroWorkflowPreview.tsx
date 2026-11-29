@@ -4,6 +4,7 @@ import {useEffect, useId, useRef, useState} from "react";
 import {AudioLines, BriefcaseBusiness, CalendarDays, CheckCircle2, ClipboardCheck, FileText, Globe2, LayoutPanelTop, Mic, Pause, Play, RotateCcw} from "lucide-react";
 import styles from "./HeroWorkflowPreview.module.css";
 
+// Show a self-contained sample session without loading a real workspace or asking for permissions.
 const scenes = [
  {
   id: "setup",
@@ -88,6 +89,7 @@ const scenes = [
 ];
 const SCENE_DURATION = 3400;
 
+/** Plays the sample interview workflow and lets visitors inspect each scene directly. */
 export default function HeroWorkflowPreview(){
  const [index,setIndex] = useState(0);
  const [autoplay,setAutoplay] = useState(true);
@@ -100,13 +102,16 @@ export default function HeroWorkflowPreview(){
  const playing = autoplay && !atEnd && motionEnabled && inView;
 
  useEffect(()=>{
+  // Subscribe to motion preference changes so the preview can stop autoplay while mounted.
   const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // Reflect the system motion preference in state shared by the timer and playback controls.
   const syncPreference = () => setMotionEnabled(!preference.matches);
   syncPreference();
   preference.addEventListener("change",syncPreference);
   return () => preference.removeEventListener("change",syncPreference);
  },[]);
  useEffect(()=>{
+  // Only advance while at least a quarter of the preview is on screen.
   const element = frame.current;
   if (!element) return;
   const observer = new IntersectionObserver(([entry])=>setInView(entry.intersectionRatio>=.25),{threshold:.25});
@@ -114,6 +119,7 @@ export default function HeroWorkflowPreview(){
   return () => observer.disconnect();
  },[]);
  useEffect(()=>{
+  // Schedule a single advance and ignore a timer whose scene was already changed by the visitor.
   if (!playing) return;
   const timer = window.setTimeout(()=>setIndex(current=>current===index ? index+1 : current),SCENE_DURATION);
   return () => window.clearTimeout(timer);
@@ -127,6 +133,7 @@ export default function HeroWorkflowPreview(){
    <div className={styles.header}>
     <span className={styles.headerTitle}><LayoutPanelTop size={16} aria-hidden="true"/> Example workspace</span>
     {motionEnabled&&<button type="button" className={styles.playback} aria-label={playbackLabel} title={playbackLabel} onClick={()=>{
+     // Replay starts at the first scene. Otherwise the control simply toggles autoplay.
      if(atEnd){
       setIndex(0);
       setAutoplay(true);
@@ -144,6 +151,7 @@ export default function HeroWorkflowPreview(){
    <div className={styles.steps} role="group" aria-label="Preview steps">
     {scenes.map(({id,label,icon:Icon},i)=>(
      <button type="button" key={id} className={styles.step} aria-controls={panelId} aria-pressed={index===i} onClick={()=>{
+      // Selecting a scene pauses autoplay so it stays visible until another selection.
       setAutoplay(false);
       setIndex(i);
      }}>

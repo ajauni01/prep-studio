@@ -5,6 +5,7 @@ import type {Category,PrepWorkspace,PrepSection,Question} from '@/lib/types';
 import {roleFamilyDetails,inferRoleFamily} from '@/lib/role-families';
 
 type Props={active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;authHeaders:()=>Promise<Record<string,string>>;onPractice:(id:string)=>void;onCoding:()=>void};
+/** Builds reusable practice rounds from the workspace question bank and runs them interactively. */
 export default function PrepPlanBuilder({active,onChange,authHeaders,onPractice,onCoding}:Props){
  const [title,setTitle]=useState('My practice round'),[description,setDescription]=useState(''),[kind,setKind]=useState<'practice'|'mock'>('practice'),[minutes,setMinutes]=useState(30),[search,setSearch]=useState(''),[selected,setSelected]=useState<string[]>([]);
  const [question,setQuestion]=useState(''),[scenario,setScenario]=useState(''),[answer,setAnswer]=useState(''),[category,setCategory]=useState<Category>('technical');
@@ -12,28 +13,37 @@ export default function PrepPlanBuilder({active,onChange,authHeaders,onPractice,
  const [running,setRunning]=useState<string|null>(null),[index,setIndex]=useState(0),[revealed,setRevealed]=useState(false),[attempts,setAttempts]=useState<Record<string,string>>({});
  const [remaining,setRemaining]=useState(0);
  const [lastMock,setLastMock]=useState<{title:string;questions:Question[];answers:Record<string,string>}|null>(null);
+ // Count down to zero for an active round so timed mocks can display when their time is up.
  useEffect(()=>{if(!running||remaining<=0)return;const id=setInterval(()=>setRemaining(v=>Math.max(0,v-1)),1000);return()=>clearInterval(id);},[running,remaining>0]);
  const sections=active.sections||[];
  const role=roleFamilyDetails(active.profile.roleFamily||inferRoleFamily(active.profile.role));
+ // Filter the question picker by topic or prompt and cap the rendered results.
  const choices=useMemo(()=>active.data.questions.filter(q=>`${q.topic} ${q.question}`.toLowerCase().includes(search.toLowerCase())).slice(0,100),[active.data.questions,search]);
  const activeSection=sections.find(s=>s.id===running);const activeQuestion=active.data.questions.find(q=>q.id===activeSection?.questionIds[index]);
+ // Forward a workspace update to the parent for persistence.
  const patch=(fn:(w:PrepWorkspace)=>PrepWorkspace)=>onChange(fn);
+ // Validate the round title and selection, save the ordered question IDs, and reset the creation form.
  const create=()=>{
   if(title.trim().length<3||!selected.length){setError('Use a name with at least 3 characters and choose a question.');return;}
   const section:PrepSection={id:crypto.randomUUID(),title:title.trim().slice(0,100),description:description.slice(0,600),kind,minutes:Math.min(180,Math.max(5,minutes)),questionIds:selected,createdAt:new Date().toISOString()};
   patch(w=>({...w,sections:[...(w.sections||[]),section]}));setSelected([]);setTitle('My practice round');setDescription('');setError('');setNotice('Round saved. Find it under Your rounds.');
  };
+ // Add an original user question to the workspace and select it for the current round.
  const addQuestion=(e:FormEvent)=>{e.preventDefault();if(question.trim().length<10){setError('Enter an interview question with at least 10 characters.');return;}
   const q:Question={id:`manual-${crypto.randomUUID()}`,category,topic:topic.trim()||'Personal practice',difficulty:'Intermediate',scenario:scenario.trim()||'Candidate-added scenario; no public employer source claimed.',question:question.trim(),answer:answer.trim()||'User-added question. Add your own answer or practice with the coaching tools.',why:'Candidate-created practice item.',signals:['Explain assumptions','Give realistic trade-offs'],followUps:[],confidence:'role-aligned practice',format,estimatedMinutes:format==='short'?2:5};
   patch(w=>({...w,data:{...w.data,questions:[...w.data.questions,q]}}));setSelected(p=>[...p,q.id]);setQuestion('');setScenario('');setAnswer('');setNotice('Question added and selected for your round.');setError('');
  };
+ // Request generated practice questions and save and select the returned questions for this round.
  const expand=async()=>{
   if(!topic.trim()){setError('Enter a topic or pick a suggestion.');return;}setGenerating(true);setError('');setNotice('');
   try{const response=await fetch('/api/questions/expand',{method:'POST',headers:await authHeaders(),body:JSON.stringify({company:active.profile.company,role:active.profile.role,level:active.profile.level,topic,category,count,format,roleFamily:active.profile.roleFamily,context:active.profile.jobDescription||active.research.narrative.slice(0,2500),existing:active.data.questions.slice(-24).map(q=>q.question).join('\n')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Could not generate questions. Try again.');
    const qs=result.questions as Question[];patch(w=>({...w,data:{...w.data,questions:[...w.data.questions,...qs]}}));setSelected(p=>[...p,...qs.map(q=>q.id)]);setNotice(`${qs.length} questions added and selected for your round.`);
   }catch(e){setError(e instanceof Error?e.message:'Could not generate questions. Try again.');}finally{setGenerating(false);}
  };
+ // Reset progress, answer drafts, and timer when starting a saved round.
  const start=(id:string)=>{const section=sections.find(s=>s.id===id);setRunning(id);setIndex(0);setRevealed(false);setAttempts({});setLastMock(null);setError('');setNotice('');setRemaining((section?.minutes||30)*60);};
+ // Continue to the next question or prepare the completed mock's review.
+ // The review favors the current attempt's answers over earlier ones from the workspace.
  const next=()=>{if(!activeSection)return;if(index+1<activeSection.questionIds.length){setIndex(v=>v+1);setRevealed(false);}else{
    if(activeSection.kind==='mock')setLastMock({
     title:activeSection.title,
@@ -41,6 +51,7 @@ export default function PrepPlanBuilder({active,onChange,authHeaders,onPractice,
     answers:{...active.answers,...attempts},
    });
    setRunning(null);setNotice(activeSection.kind==='mock'?'Mock complete. Review your answers below.':'Round complete. Your answers are saved.');}};
+ // Save the answer and mark the question complete for this round, revealing examples only in guided practice.
  const mark=(q:Question)=>{patch(w=>({...w,answers:{...w.answers,[q.id]:attempts[q.id]??w.answers[q.id]??''},completed:{...w.completed,[`section:${activeSection?.id}:${q.id}`]:true}}));if(activeSection?.kind!=='mock')setRevealed(true);};
  return <div className="pc-builder">
   <div className="pc-builder-intro"><div><h2>Build a practice round</h2><p>Choose your questions and save them as a practice round or a timed mock.</p></div><button className="secondary-btn" onClick={onCoding}><Play size={16}/> Practice coding</button></div>
