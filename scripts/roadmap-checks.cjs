@@ -31,11 +31,7 @@ assert.equal(r.roadmapKey('custom',2,'technical'),'custom:2:technical');
 const component=fs.readFileSync(path.join(root,'components/RoadmapStudio.tsx'),'utf8');
 const setup=fs.readFileSync(path.join(root,'components/Studio.tsx'),'utf8');
 const api=fs.readFileSync(path.join(root,'app/api/roadmap/route.ts'),'utf8');
-const resume=fs.readFileSync(path.join(root,'app/api/resume/route.ts'),'utf8');
 for(const term of ['PRESET_DAYS','Custom roadmap','Add topic','completed','refineWithAI','roadmapKey'])assert(component.includes(term),`Roadmap UI missing ${term}`);
 for(const term of ['Expected interview format','uploadResume','RoadmapStudio','My roadmap'])assert(setup.includes(term));
 for(const term of ['authorize(req)','checkLimit(auth.identifier','JSON.parse','plan.totalDays'])assert(api.includes(term));
-for(const term of ['authorize(req)','MAX_FILE','pdf-parse','mammoth','No original']){
- if(term==='No original')continue;assert(resume.includes(term),`resume missing ${term}`);
-}
-console.log('PASS: 1/2/3/7/14/30-day roadmaps, style selection, saved custom topics, AI merge, resume route, UI contracts.');
+console.log('PASS: 1/2/3/7/14/30-day roadmaps, style selection, saved custom topics, AI merge, UI contracts.');

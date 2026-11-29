@@ -10,7 +10,9 @@ Candidates can **edit day titles, focus descriptions, topic text, time estimates
 
 ## Résumé upload
 
-The new workspace form offers **PDF, DOCX, TXT and MD** uploads (up to **3 MB**). A protected `/api/resume` route extracts text, returning only up to **4,500 characters**; the original file is **not saved** by this endpoint. The extracted résumé text remains editable in the background field and is then included in the candidate's workspace, AI interview generation, and roadmap refinement. The text may be synced to the candidate's Supabase workspace and sent to the configured AI provider when that candidate initiates research or refinement. Scanned image PDFs require manual text input; OCR is not included. Do not log uploaded content or expose it in analytics.
+The new workspace form extracts up to **4,500 characters** from **PDF, DOCX, TXT and Markdown** uploads (up to **3 MB**). The candidate can edit the extracted text in the background field and use it for interview generation and roadmap refinement. Workspace sync saves the edited text.
+
+In **Mock interviews**, signed-in users can save one original file per workspace in the private Supabase `Resume` bucket. They can replace or remove it from the same screen. Behavioral conversations can use an excerpt from the file when the candidate requests live or text coaching. Use a text-based PDF for extraction or paste highlights from scans into the workspace background field.
 
 ## Data model and API
 
@@ -18,7 +20,7 @@ The new workspace form offers **PDF, DOCX, TXT and MD** uploads (up to **3 MB**)
 - `PrepWorkspace.roadmaps` stores multiple independent saved plans; `activeRoadmapId` selects one.
 - `lib/roadmap.ts` constructs a **local adaptation** from the AI-generated interview pack, so basic roadmap switching works without an additional AI call. It does **not** claim that its local adaptation is a fresh AI result.
 - `POST /api/roadmap` creates an authenticated, quota-limited **AI refinement**. It validates day count and JSON output, is configured for OpenAI or Groq, and does not invent research sources.
-- `POST /api/resume` accepts authenticated résumé uploads and returns extracted text; it does not persist files.
+- `POST /api/resume` extracts text for the New research form. Requests with `workspaceId` save the original under the signed-in user's Supabase Storage folder. `GET` and `DELETE` with `workspaceId` read the saved excerpt and remove the file.
 
 ## Development checks
 

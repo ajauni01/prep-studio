@@ -5,7 +5,7 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
 ## Development
 
 1. Install Node.js 22, Docker and the Supabase CLI v3. Run `npm ci` in this directory.
-2. Run `supabase start` to start the local database, Auth and Mailpit, and apply the versioned SQL in `supabase/migrations` to a new local stack. A database that already has data should use a migration command that preserves it.
+2. Run `supabase start` to start the local database, Auth, Storage and Mailpit, and apply the versioned SQL in `supabase/migrations` to a new local stack. A database that already has data should use a migration command that preserves it.
 3. Create `.env.local` from `.env.example`. Use your local Supabase API URL and publishable or anon key. Add provider keys only if testing features that need them. Restrict the file to your account. This file is ignored by Git.
 4. Run `npm run check:supabase`, then run `npm run dev -- --hostname 127.0.0.1`. Open `http://127.0.0.1:3000`. To test sign-in, configure the [Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) for your Supabase project and set `NEXT_PUBLIC_SUPABASE_GOOGLE_ENABLED=true`.
 5. Run `npm test`, `npm run typecheck`, `npm run build` and `npm audit --omit=dev --audit-level=high` before pushing changes.
@@ -23,7 +23,7 @@ Prep Studio is a free interview practice workspace. Visitors can try a question 
    supabase db push --remote
    ```
 
-   The migrations create the workspaces, account roles, quota counters, and admin dashboard query. Keep the Data API enabled with `public` in its exposed schemas. The migrations grant access by role and apply row-level security. See [admin dashboard setup](ROLE_BASED_ACCESS_SETUP.md) for the server-only settings that enable it.
+   The migrations create the workspaces, account roles, quota counters, admin dashboard query, and private `Resume` bucket. The bucket preserves its existing ID and accepts PDF, DOCX, TXT and Markdown files up to 3 MiB. Signed-in users can save one résumé per workspace from **Mock interviews**. Keep the Data API enabled with `public` in its exposed schemas. The migrations grant access by role and apply row-level security. See [admin dashboard setup](ROLE_BASED_ACCESS_SETUP.md) for the server-only settings that enable it.
 3. Run `npm run check:supabase` to verify the URL and key against Auth, and verify the expected tables and functions are available through the Data API and deny anonymous requests. For the signed-in check, create a workspace, open it in a second browser session with the same account, and confirm that a different account cannot see it.
 
 With the Vercel GitHub integration, import the private repository and use Node.js 22. Add the Supabase URL and publishable key as public build settings. Keep AI, admin and other private credentials in Vercel Secret variables, scoped to the intended environment. `NEXT_PUBLIC_SITE_URL` enables indexing for the configured HTTPS origin. Leave it blank during the initial smoke test. Redeploy after changes to public build settings.

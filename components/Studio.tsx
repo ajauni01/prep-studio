@@ -35,6 +35,7 @@ const googleSignInAvailable = supabaseGoogleConfigured();
 
 type View = "builder" | "create" | "overview" | "research" | "bank" | "practice" | "lab" | "voice" | "mock" | "interviewer" | "plan" | "settings";
 type ApiStatus = {configured:boolean;authEnabled:boolean;accessCodeRequired:boolean;rateLimitConfigured:boolean;publicEnabled:boolean};
+type MockResume = {workspaceId:string;text:string;error?:string};
 const NAV: {id:View;label:string;icon:typeof Layers3}[] = [
   {id:"overview",label:"Overview",icon:Layers3},
   {id:"research",label:"Company research",icon:Globe2},
@@ -158,6 +159,11 @@ function AccountStudio({account}:{account:StudioAccount}){
  const [stackInput,setStackInput]=useState("");
  const [resumeFileName,setResumeFileName]=useState("");
  const [resumeLoading,setResumeLoading]=useState(false);
+ const [mockResume,setMockResume]=useState<MockResume|null>(null);
+ const [mockResumeMutation,setMockResumeMutation]=useState<"upload"|"delete"|null>(null);
+ const [mockResumeRetry,setMockResumeRetry]=useState(0);
+ const mockResumeInput=useRef<HTMLInputElement>(null);
+ const mockResumeLock=useRef(false);
  const [search,setSearch]=useState("");
  const [filter,setFilter]=useState<Category|"all"|"saved">("all");
  const [openAnswer,setOpenAnswer]=useState<Record<string,boolean>>({});
@@ -180,6 +186,7 @@ function AccountStudio({account}:{account:StudioAccount}){
  const [queryStage,setQueryStage]=useState(0);
  const importRef=useRef<HTMLInputElement|null>(null);
  const active=workspaces.find(w=>w.id===activeId)||null;
+ const selectedResume=mockResume?.workspaceId===active?.id?mockResume:null;
  const onboardingKey=session?.user.id?`roleready:onboarding-done:${session.user.id}`:"roleready:onboarding-done:guest";
  useEffect(()=>{
    if(!hydrated)return;
@@ -280,6 +287,52 @@ function AccountStudio({account}:{account:StudioAccount}){
   else if(accessCode)headers["x-access-code"]=accessCode;
   return headers;
  },[accessCode,accessToken,signal]);
+ const requestMockResume=useCallback(async(workspaceId:string,method:"GET"|"POST"|"DELETE",requestSignal:AbortSignal,file?:File)=>{
+  const headers=await authHeaders();
+  let body:FormData|undefined;
+  if(file){
+   delete headers["Content-Type"];
+   body=new FormData();
+   body.set("resume",file);
+  }
+  const response=await fetch(`/api/resume?workspaceId=${encodeURIComponent(workspaceId)}`,{
+   method,headers,body,signal:requestSignal,cache:"no-store"
+  });
+  if(response.status===204)return "";
+  const data=await response.json().catch(()=>null);
+  requestSignal.throwIfAborted();
+  if(!response.ok)throw new Error(data?.error||(response.status===413?"Résumé file must be 3 MB or smaller.":"The résumé request failed. Please try again."));
+  if(typeof data?.text!=="string")throw new Error("Could not load your résumé. Please try again.");
+  return data.text;
+ },[authHeaders]);
+ useEffect(()=>{
+  if(view!=="voice"||!activeId||!accessToken||mockResumeMutation)return;
+  const controller=new AbortController();
+  const requestSignal=AbortSignal.any([signal,controller.signal]);
+  requestMockResume(activeId,"GET",requestSignal).then(text=>{
+   if(!requestSignal.aborted)setMockResume({workspaceId:activeId,text});
+  }).catch(error=>{
+   if(!requestSignal.aborted)setMockResume({workspaceId:activeId,text:"",error:error.message});
+  });
+  return()=>controller.abort();
+ },[view,activeId,accessToken,signal,requestMockResume,mockResumeMutation,mockResumeRetry]);
+ const changeMockResume=async(workspaceId:string,file?:File)=>{
+  if(mockResumeLock.current)return;
+  mockResumeLock.current=true;
+  setMockResumeMutation(file?"upload":"delete");
+  setError("");
+  try{
+   const text=await requestMockResume(workspaceId,file?"POST":"DELETE",signal,file);
+   signal.throwIfAborted();
+   setMockResume({workspaceId,text});
+   notice(file?"Résumé saved for mock interviews.":"Saved résumé removed.");
+  }catch(e){
+   if(!signal.aborted)setError(e instanceof Error?e.message:"The résumé request failed. Please try again.");
+  }finally{
+   mockResumeLock.current=false;
+   if(!signal.aborted)setMockResumeMutation(null);
+  }
+ };
  const uploadResume=async(file:File)=>{
   setResumeLoading(true);setError("");setResumeFileName("");
   try{
@@ -337,13 +390,22 @@ function AccountStudio({account}:{account:StudioAccount}){
   }
  };
  const deleteCurrent=async()=>{
-  if(!active||!confirm(`Delete ${active.profile.company} and all saved answers? This cannot be undone.`))return;
+  if(!active||mockResumeLock.current||!confirm(`Delete ${active.profile.company}, its saved résumé and all saved answers? This cannot be undone.`))return;
   const id=active.id;
   if(signal.aborted)return;
   if(workspaceClient){
-   const {error}=await workspaceClient.from('workspaces').delete().eq('id',id).eq('user_id',ownerKey).abortSignal(signal);
-   if(signal.aborted)return;
-   if(error){notice('Cloud deletion failed. The workspace is still saved. Try again.');return;}
+   mockResumeLock.current=true;
+   try{
+    await requestMockResume(id,"DELETE",signal);
+    signal.throwIfAborted();
+    setMockResume(prev=>prev?.workspaceId===id?null:prev);
+    const {error}=await workspaceClient.from('workspaces').delete().eq('id',id).eq('user_id',ownerKey).abortSignal(signal);
+    signal.throwIfAborted();
+    if(error)throw new Error("Could not delete the workspace. You can try again.");
+   }catch(e){
+    if(!signal.aborted)setError(e instanceof Error?e.message:"Could not delete the workspace. Please try again.");
+    return;
+   }finally{mockResumeLock.current=false;}
   }
   setWorkspaces(prev=>prev.filter(w=>w.id!==id));setActiveId("");go("create");
   notice("Workspace deleted.");
@@ -490,7 +552,34 @@ function AccountStudio({account}:{account:StudioAccount}){
       </>:<EmptyStatus icon={BookOpen} title="No practice questions" description="Generate a workspace first."/>}</div></div>}
 
      {view==="lab"&&<CodingStudio active={active} onChange={patchCurrent} authHeaders={authHeaders}/>}
-     {view==="voice"&&<VoiceInterview active={active} onChange={patchCurrent} authHeaders={authHeaders}/>}
+     {view==="voice"&&<VoiceInterview key={active.id} active={active} onChange={patchCurrent} authHeaders={authHeaders}
+      resumeContext={selectedResume?.text}
+      resumeUpload={<section className="pc-resume-upload" aria-label="Résumé for mock interviews">
+       <div>
+        <strong><FileText size={16}/> Résumé for mock interviews</strong>
+        <p>PDF, DOCX, TXT or Markdown up to 3 MB. Prep Studio saves the file privately for this workspace. The behavioral interviewer can use an excerpt when you start a conversation.</p>
+        {session&&<small role="status">{mockResumeMutation==="upload"?"Saving résumé…":mockResumeMutation==="delete"?"Removing résumé…":!selectedResume?"Checking for a saved résumé…":selectedResume.error||(selectedResume.text?"Résumé saved for this workspace.":"")}</small>}
+       </div>
+       <div className="settings-buttons">
+        {session?<>
+         <input ref={mockResumeInput} type="file" accept=".pdf,.docx,.txt,.md" hidden onChange={e=>{
+          const file=e.target.files?.[0];
+          if(file)void changeMockResume(active.id,file);
+          e.target.value="";
+         }}/>
+         <button type="button" className="secondary-btn" disabled={!!mockResumeMutation||!selectedResume} onClick={()=>mockResumeInput.current?.click()}>
+          <UploadCloud size={16}/> {selectedResume?.text?"Replace résumé":"Upload résumé"}
+         </button>
+         {selectedResume?.error&&<button type="button" className="secondary-btn" disabled={!!mockResumeMutation} onClick={()=>{
+          setMockResume(null);
+          setMockResumeRetry(n=>n+1);
+         }}>Retry status check</button>}
+         {!!(selectedResume?.text||selectedResume?.error)&&<button type="button" className="secondary-btn" disabled={!!mockResumeMutation} onClick={()=>void changeMockResume(active.id)}>
+          <Trash2 size={16}/> Remove résumé
+         </button>}
+        </>:supabase&&<button type="button" className="secondary-btn" onClick={()=>setShowAuth(true)}><LogIn size={16}/> Sign in to upload</button>}
+       </div>
+      </section>}/>}
 
      {view==="mock"&&<div className="mock-layout"><section className="panel mock-main"><div className="section-kicker">TIMED INTERVIEW READINESS TEST</div><div className="panel-title-row mock-title"><div><h2>Put your knowledge to the test.</h2><p>Scenario-based multiple choice. The answer key stays hidden until you submit.</p></div>{quizStarted&&<span className="timer"><Timer size={18}/>{String(Math.floor(quizElapsed/60)).padStart(2,"0")}:{String(quizElapsed%60).padStart(2,"0")}</span>}</div>
       {active.data.quiz.length===0?<div className="test-intro"><h3>No quiz in this workspace yet</h3><p>Use your practice questions to rehearse your answers.</p><button className="secondary-btn" onClick={()=>go("practice")}>Open practice questions <ArrowRight size={16}/></button></div>:null}

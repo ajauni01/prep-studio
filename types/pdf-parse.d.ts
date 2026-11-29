@@ -1,4 +1,4 @@
 declare module 'pdf-parse' {
-  const pdf: (buffer:Buffer)=>Promise<{text:string;numpages:number}>;
+  const pdf: (bytes:Uint8Array)=>Promise<{text:string;numpages:number}>;
   export default pdf;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {ArrowRight,BrainCircuit,CheckCircle2,Clock3,Download,Headphones,Info,Lightbulb,LoaderCircle,MessageCircleQuestion,Mic,MicOff,Play,RotateCcw,ShieldCheck,Square,Star,Volume2,VolumeX,AudioWaveform, XCircle} from 'lucide-react';
 import type {AskQuestion,Feedback,PrepWorkspace,Question,VoiceAttempt} from '@/lib/types';
 import {AUDIO_UPLOAD_TOO_LARGE,MAX_AUDIO_UPLOAD_BYTES} from '@/lib/audio-limits';
@@ -19,7 +19,15 @@ function assembleQueue(workspace:PrepWorkspace,mode:Mode):SessionItem[]{
  return questions.slice(0,10).map(q=>({id:q.id,topic:q.topic,prompt:q.question,scenario:q.scenario,question:q}));
 }
 
-export default function VoiceInterview({active,onChange,authHeaders}:{active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;authHeaders:()=>Promise<Record<string,string>>}){
+type Props={
+ active:PrepWorkspace;
+ onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;
+ authHeaders:()=>Promise<Record<string,string>>;
+ resumeContext?:string;
+ resumeUpload?:ReactNode;
+};
+
+export default function VoiceInterview({active,onChange,authHeaders,resumeContext,resumeUpload}:Props){
  const [mode,setMode]=useState<Mode>('technical');
  const [index,setIndex]=useState(0);
  const [transcript,setTranscript]=useState('');
@@ -43,6 +51,7 @@ export default function VoiceInterview({active,onChange,authHeaders}:{active:Pre
  const clipUrlRef=useRef<string|null>(null);
  const queue=useMemo(()=>assembleQueue(active,mode),[active.data.questions,active.data.askInterviewer,active.profile.company,active.profile.role,mode]);
  const item=queue[index]||queue[0];
+ const behavioralResume=mode==='behavioral'?resumeContext:undefined;
  const history=(active.voiceAttempts||[]).filter(a=>a.mode===mode).slice(-6).reverse();
  const supportsRecorder=typeof window!=='undefined'&&!!navigator.mediaDevices?.getUserMedia&&typeof MediaRecorder!=='undefined';
  const speechSupported=typeof window!=='undefined'&&'speechSynthesis' in window;
@@ -166,7 +175,17 @@ export default function VoiceInterview({active,onChange,authHeaders}:{active:Pre
  const questionSpeech=item?[item.scenario,item.prompt].filter(Boolean).join(' '):'';
  return <div className="voice-studio">
   <section className="voice-hero"><div className="section-kicker">SPOKEN MOCK INTERVIEW</div><h2>Interview out loud.<br/><span>Improve with every answer.</span></h2><p>Hear the interviewer, speak into your microphone, review an editable transcript, and get targeted AI coaching. Choose your round to begin.</p><div className="voice-stats"><span><Headphones size={16}/> Spoken prompts</span><span><Mic size={16}/> Recorded answers</span><span><BrainCircuit size={16}/> Post-answer coaching</span></div></section>
-  <div className="pc-live-interview"><div><strong>Live interviewer conversation</strong><p>Speak naturally, interrupt, ask follow-ups, or switch to text. Unlike recorded mock answers, this stays open as a two-way conversation.</p></div>{item&&<LiveCodingCoach company={active.profile.company} role={active.profile.role} topic={modeLabels[mode]} language="" scenario={item.scenario||item.prompt} goal={mode==='ask'?`You are the candidate: ask the interview panel questions about ${item.topic}, with thoughtful follow-ups.`:item.prompt} code="" authHeaders={authHeaders}/>}</div>
+  {resumeUpload}
+  <div className="pc-live-interview">
+   <div><strong>Live interviewer conversation</strong><p>Speak naturally, interrupt, ask follow-ups, or switch to text. Unlike recorded mock answers, this stays open as a two-way conversation.</p></div>
+   {item&&<LiveCodingCoach
+    key={behavioralResume?`behavioral:${active.id}`:'general'}
+    company={active.profile.company} role={active.profile.role} topic={modeLabels[mode]} language=""
+    scenario={item.scenario||item.prompt}
+    goal={mode==='ask'?`You are the candidate: ask the interview panel questions about ${item.topic}, with thoughtful follow-ups.`:item.prompt}
+    code="" authHeaders={authHeaders} resumeContext={behavioralResume}
+   />}
+  </div>
   <div className="voice-modes" role="tablist" aria-label="Interview round">
    {(['technical','behavioral','ask'] as const).map(m=><button key={m} role="tab" aria-selected={mode===m} className={mode===m?'selected':''} disabled={recording||!!busy} onClick={()=>switchMode(m)}>{m==='technical'?<BrainCircuit size={18}/>:m==='behavioral'?<Star size={18}/>:<MessageCircleQuestion size={18}/>}<span>{modeLabels[m]}</span></button>)}
   </div>
