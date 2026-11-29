@@ -53,5 +53,13 @@
 .shell[data-theme="dark"] .pc-rm-priority.must-know,.shell[data-theme="dark"] .pc-rm-priority-legend .must{background:#543c32;color:#f3c9b9}
 .shell[data-theme="dark"] .pc-rm-priority.should-know,.shell[data-theme="dark"] .pc-rm-priority-legend .should{background:#4b442e;color:#eadb9d}
 .shell[data-theme="dark"] .pc-rm-priority.good-to-know,.shell[data-theme="dark"] .pc-rm-priority-legend .good{background:#354239;color:#cad8cd}
+.shell[data-theme="dark"] .pc-rm-node,.shell[data-theme="dark"] .pc-rm-branch-chevron,.shell[data-theme="dark"] .pc-rm-branch-toggle,.shell[data-theme="dark"] .pc-rm-tree-root>strong,.shell[data-theme="dark"] .pc-rm-why a{color:#f09b77}
+.shell[data-theme="dark"] .pc-rm-tree-root-mark{background:#3b2b25;color:#f09b77}
+.shell[data-theme="dark"] .pc-rm-branch-dot{border-color:#48534b;background:#202622;color:#aeb9af}
+.shell[data-theme="dark"] .pc-rm-branch-dot.complete{border-color:#587c63;background:#24372c;color:#9ad2ae}
+.shell[data-theme="dark"] :is(.pc-rm-tree-root:after,.pc-rm-branches:before,.pc-rm-branch:before){border-color:#4b5a4f}
+.shell[data-theme="dark"] .pc-rm-error{background:#3b2b25;color:#f09b77}
+.shell[data-theme="dark"] .pc-rm-message{background:#24372c;color:#9ad2ae}
+.shell[data-theme="dark"] .pc-rm-evidence-warning{color:#f09b77!important}
 @media(max-width:1000px){.pc-rm-presets{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){.pc-rm-presets{grid-template-columns:repeat(2,minmax(0,1fr))}.pc-rm-target-grid,.pc-rm-cram-blocks{grid-template-columns:1fr}.pc-rm-targets-heading,.pc-rm-cram-heading,.pc-rm-cram-cta{align-items:stretch;flex-direction:column}.pc-rm-cram-heading label{min-width:0}.pc-rm-cram-cta button{justify-content:center}}

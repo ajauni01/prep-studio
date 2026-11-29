@@ -5,8 +5,21 @@ import { readPublicSupabaseConfig, validatePublicSupabaseConfig } from '../lib/s
 const schemaChecks = [
   ['workspaces table', '/rest/v1/workspaces?select=id&limit=0'],
   ['user_roles table', '/rest/v1/user_roles?select=user_id&limit=0'],
+  ['community guideline acceptance', '/rest/v1/community_guideline_acceptance?select=user_id&limit=0'],
+  ['community submissions', '/rest/v1/community_posts?select=id&limit=0'],
+  ['community comments', '/rest/v1/community_comments?select=id&limit=0'],
+  ['community votes', '/rest/v1/community_helpful_votes?select=post_id&limit=0'],
+  ['community bookmarks', '/rest/v1/community_bookmarks?select=post_id&limit=0'],
+  ['community reports', '/rest/v1/community_reports?select=id&limit=0'],
+  ['community moderation actions', '/rest/v1/community_moderation_actions?select=id&limit=0'],
+  ['community restrictions', '/rest/v1/community_restrictions?select=user_id&limit=0'],
   ['workspace sync function', '/rest/v1/rpc/sync_prep_workspaces?p_workspaces=%5B%5D'],
   ['signed-in quota function', '/rest/v1/rpc/consume_my_prep_studio_daily_limit?p_kind=generate&p_limit=0'],
+];
+const publicSchemaChecks = [
+  ['community categories', '/rest/v1/community_categories?select=slug&limit=0'],
+  ['approved community posts view', '/rest/v1/community_public_posts?select=id&limit=0'],
+  ['approved community comments view', '/rest/v1/community_public_comments?select=id&limit=0'],
 ];
 
 // Make an anonymous request with the publishable key, a bounded wait, and redirects disabled.
@@ -36,6 +49,16 @@ async function checkSchema(config, [label, path]) {
   throw new Error(`The Data API could not check the ${label} (HTTP ${response.status}). Check the project's Data API settings.`);
 }
 
+/** Check that intentionally public community views are readable without exposing base tables. */
+async function checkPublicSchema(config, [label, path]) {
+  const response = await get(config, path);
+  if (response.ok) return;
+  if (response.status === 404) {
+    throw new Error(`The ${label} is missing from the Data API. Check that the community migration is applied and the public schema is exposed.`);
+  }
+  throw new Error(`The ${label} was not publicly readable (HTTP ${response.status}). Check the safe-view grants.`);
+}
+
 try {
   // Load the project environment before checking Auth and the expected Data API objects.
   for (const name of ['.env.local', '.env']) {
@@ -57,7 +80,8 @@ try {
   console.log('Supabase Auth accepted the project URL and public key.');
 
   await Promise.all(schemaChecks.map(check => checkSchema(config, check)));
-  console.log('Expected workspace, role, and quota objects are reachable through the Data API and deny anonymous requests.');
+  await Promise.all(publicSchemaChecks.map(check => checkPublicSchema(config, check)));
+  console.log('Private workspace, community, and moderation tables deny anonymous requests; only safe community views are public.');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

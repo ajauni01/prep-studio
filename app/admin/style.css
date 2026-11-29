@@ -195,6 +195,31 @@
 .admin-notice h1 { font-size: 26px; }
 .admin-notice p { margin-top: 8px; color: var(--admin-muted); }
 .admin-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.community-moderation { margin-top: 20px; padding: 20px; }
+.community-moderation > .admin-card-heading { margin-bottom: 12px; }
+.community-mod-group { padding-top: 18px; border-top: 1px solid var(--admin-line); }
+.community-mod-group h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; font-size: 17px; }
+.community-mod-group h3 span { display: inline-grid; min-width: 24px; height: 24px; place-items: center; padding-inline: 5px; border-radius: 20px; background: #edf1ff; color: var(--admin-blue); font-size: 12px; }
+.community-mod-item { margin-bottom: 12px; padding: 14px; border: 1px solid var(--admin-line); border-radius: 11px; background: #fcfdff; }
+.community-mod-meta, .community-mod-actions, .community-restriction-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.community-mod-meta { color: var(--admin-ink); }
+.community-mod-meta time, .community-mod-author, .community-mod-item small { color: var(--admin-muted); font-size: 12px; }
+.community-mod-item code { overflow-wrap: anywhere; font-size: 11px; }
+.community-mod-copy { margin-block: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.community-mod-item > p:not(.community-mod-copy) { margin-block: 7px; color: var(--admin-muted); overflow-wrap: anywhere; }
+.community-mod-actions { justify-content: start; flex-wrap: wrap; margin-top: 12px; }
+.community-mod-actions .admin-button svg { width: 15px; height: 15px; }
+.community-mod-actions .community-approve { border-color: #b7deca; background: #e7f5ec; color: #20533b; }
+.community-mod-actions .community-remove { border-color: #f0c7be; color: #873a2e; }
+.community-restrict { margin-top: 12px; color: var(--admin-muted); font-size: 13px; }
+.community-restrict summary { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.community-restrict label { display: grid; max-width: 430px; gap: 5px; margin-block: 10px; }
+.community-restrict input { min-height: 36px; padding: 7px 9px; border: 1px solid #cfdaec; border-radius: 8px; color: var(--admin-ink); }
+.community-restriction-row > div { min-width: 0; }
+.community-restriction-row p { margin: 5px 0; }
+.community-mod-history { padding-top: 16px; border-top: 1px solid var(--admin-line); color: var(--admin-muted); }
+.community-mod-history summary { cursor: pointer; font-weight: 700; }
+.community-mod-history p { margin: 9px 0; overflow-wrap: anywhere; font-size: 12px; }
 
 @media (max-width: 850px) {
   .admin-nav, .admin-main { width: calc(100% - 36px); }
@@ -214,6 +239,9 @@
   .admin-search { width: 100%; }
   .admin-search label, .admin-search input { min-width: 0; flex: 1; }
   .admin-title-row { align-items: start; flex-direction: column; gap: 9px; }
+  .community-moderation { padding: 13px; }
+  .community-moderation > .admin-card-heading, .community-mod-meta { align-items: flex-start; flex-direction: column; }
+  .community-restriction-row { align-items: flex-start; flex-direction: column; }
   .admin-directory table, .admin-directory tbody { display: block; min-width: 0; }
   .admin-directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .admin-directory tbody tr { display: block; border-top: 1px solid var(--admin-line); padding: 12px 14px; }

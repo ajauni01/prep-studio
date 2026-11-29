@@ -32,7 +32,9 @@ export default function AuthCallback() {
         if (response.ok) role = (await response.json()).role;
       } catch { /* The workspace remains available if role verification is temporarily down. */ }
       // Replace the callback entry so Back does not repeat the sign-in completion screen.
-      if (!controller.signal.aborted) window.location.replace(accountHome(role));
+      const requestedPath = new URLSearchParams(window.location.search).get('next');
+      const destination = requestedPath === '/community' ? '/community' : accountHome(role);
+      if (!controller.signal.aborted) window.location.replace(destination);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, []);

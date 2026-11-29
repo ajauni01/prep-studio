@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { ROLE_FAMILIES, isRoleFamily, type RoleFamilyId } from "@/lib/role-families";
+import { recordPrepStudioEvent } from "@/lib/analytics-client";
 
 import { rolePracticeSamples } from "@/lib/role-practice";
 
@@ -13,6 +14,7 @@ import { rolePracticeSamples } from "@/lib/role-practice";
 export default function RolePractice({ onStart }: { onStart: (role: RoleFamilyId) => void }) {
   const [role, setRole] = useState<RoleFamilyId>("software");
   const [answers, setAnswers] = useState<Partial<Record<RoleFamilyId, string>>>({});
+  const practiceEventTracked = useRef(false);
   const sample = rolePracticeSamples[role];
 
   return (
@@ -32,7 +34,13 @@ export default function RolePractice({ onStart }: { onStart: (role: RoleFamilyId
         <p className="role-practice-question" aria-live="polite">{sample.prompt}</p>
         <label htmlFor="role-practice-answer">Your answer</label>
         <textarea id="role-practice-answer" rows={3} maxLength={2000} placeholder="Start with what you’d do first." value={answers[role] ?? ""}
-          onChange={(event) => setAnswers((previous) => ({ ...previous, [role]: event.target.value }))} />
+          onChange={(event) => {
+            if (!practiceEventTracked.current && event.target.value) {
+              practiceEventTracked.current = true;
+              recordPrepStudioEvent('practice_started');
+            }
+            setAnswers((previous) => ({ ...previous, [role]: event.target.value }));
+          }} />
         <details key={role}>
           <summary>See the answer checklist</summary>
           <ul>{sample.checks.map((item) => <li key={item}>{item}</li>)}</ul>

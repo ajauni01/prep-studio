@@ -7,7 +7,9 @@ import type { PrepPreferences, Profile } from "@/lib/types";
 import { initialProfile, STACK_SUGGESTIONS } from "@/lib/types";
 import { ROLE_FAMILIES, inferRoleFamily, isRoleFamily, roleFamilyDetails } from "@/lib/role-families";
 import { isReferralCode } from "@/lib/referrals";
+import { recordPrepStudioEvent } from "@/lib/analytics-client";
 import HeroWorkflowPreview from "./HeroWorkflowPreview";
+import LandingSections from "./LandingSections";
 import RolePractice from "./RolePractice";
 
 type Stage = "welcome" | "tour" | "exercise" | "survey" | "review";
@@ -64,6 +66,7 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
   const [invited, setInvited] = useState(false);
   const destination = useRef<string | null>(null);
   const main = useRef<HTMLElement>(null);
+  const landingTracked = useRef(false);
   const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
   const enabledTracks = TRACKS.filter(track => profile.preferences?.[track.id] ?? true);
   const reviewLinks = stage === "review" ? validateCompanyLinks(profile) : null;
@@ -98,6 +101,13 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
   useEffect(() => {
     setInvited(isReferralCode(new URLSearchParams(window.location.search).get("ref")));
   }, []);
+
+  useEffect(() => {
+    if (stage === "welcome" && !landingTracked.current) {
+      landingTracked.current = true;
+      recordPrepStudioEvent('landing_view');
+    }
+  }, [stage]);
 
   // Wait for restoration to finish before saving so the defaults do not overwrite a draft.
   useEffect(() => {
@@ -196,6 +206,11 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
     onPrepare({ ...profile, companyUrl: reviewLinks.companyUrl, jobUrl: reviewLinks.jobUrl }, mode);
   }
 
+  function startPlan() {
+    recordPrepStudioEvent('plan_started');
+    step("survey");
+  }
+
   const setup = stage === "survey" || stage === "review";
   const roleFamily = profile.roleFamily || inferRoleFamily(profile.role);
   const suggestedSkills = [...new Set([...roleFamilyDetails(roleFamily).skills, ...STACK_SUGGESTIONS])]
@@ -210,6 +225,7 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
       <nav className="rr-head-actions" aria-label="Welcome navigation" data-has-dashboard={onDashboard ? "true" : undefined}>
         <a href="#how-it-works" onClick={event => openLandingSection(event, "how-it-works")}>How it works</a>
         <a href="#free-practice" onClick={event => openLandingSection(event, "free-practice")}>Free practice</a>
+        <a href="/community">Community</a>
         <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={onToggleTheme}>
           {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
         </button>
@@ -231,11 +247,11 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
         <section className="rr-welcome">
           <div className="rr-welcome-copy">
             {invited && <p className="journey-invite">You’re invited to try Prep Studio.</p>}
-            <h1>Know what to practice. <em>Show up ready.</em></h1>
-            <p>Build a focused interview plan from your job post, résumé, and company research. Practice the skills that matter and rehearse every answer with confidence.</p>
+            <h1>Remove the clutter. <em>Prepare with confidence.</em></h1>
+            <p>Build a clear interview plan from the job post, your résumé, and company research. Practice the skills that matter, rehearse your answers, and know what to focus on next.</p>
             <div className="rr-cta-line">
-              <a className="rr-btn rr-btn-primary" href="#free-practice">Try a free question <ArrowRight size={18} aria-hidden="true"/></a>
-              <button type="button" className="rr-btn rr-btn-outline" onClick={() => step("survey")}>Build my plan</button>
+              <button type="button" className="rr-btn rr-btn-primary" onClick={startPlan}>Build My Preparation Plan <ArrowRight size={18} aria-hidden="true"/></button>
+              <button type="button" className="rr-btn rr-btn-outline" onClick={() => { recordPrepStudioEvent('demo_opened'); onExploreDemo(); }}>Explore a Sample Plan</button>
             </div>
             <div className="rr-welcome-proof"><Check size={15} aria-hidden="true"/> No sign-in for free practice</div>
           </div>
@@ -256,9 +272,11 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
         </section>
         <RolePractice onStart={family => {
           // Carry the scenario's career field into setup so the skill suggestions stay relevant.
+          recordPrepStudioEvent('practice_started');
           setProfile(previous => ({ ...previous, roleFamily: family }));
           step("survey");
         }}/>
+        <LandingSections onBuildPlan={startPlan} onExploreDemo={onExploreDemo}/>
         {landingDetails}
       </>}
 
@@ -302,7 +320,7 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
           {answer !== null && <div className={answer === 1 ? "rr-answer-feedback right" : "rr-answer-feedback try"} role="status">
             <div><strong>{answer === 1 ? "That works" : "This leaves a gap"}</strong><p>{ANSWERS[answer].feedback}</p></div>
           </div>}
-          <div className="rr-exercise-footer"><button type="button" className="rr-btn rr-btn-primary" onClick={() => step("survey")}>Build my plan <ArrowRight size={16} aria-hidden="true"/></button></div>
+          <div className="rr-exercise-footer"><button type="button" className="rr-btn rr-btn-primary" onClick={startPlan}>Build my plan <ArrowRight size={16} aria-hidden="true"/></button></div>
         </div>
       </section>}
 
@@ -404,6 +422,6 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
         </div>
       </section>}
     </main>
-    <footer className="rr-foot"><span>Prep Studio © 2026</span><span><button type="button" onClick={onLater}>Open workspace</button><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span></footer>
+    <footer className="rr-foot"><span>Prep Studio © 2026</span><span><button type="button" onClick={onLater}>Open workspace</button><a href="/community">Community</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span></footer>
   </div>;
 }

@@ -1,0 +1,17 @@
+.page {
+  max-width: 760px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: clamp(24px, 6vw, 64px) 20px;
+  color: #23322a;
+  font: 16px/1.7 system-ui, sans-serif;
+}
+
+.page > a, .footer a { color: #355d45; font-weight: 700; }
+.kicker { margin: 35px 0 8px; color: #54755b; font-size: 11px; font-weight: 850; letter-spacing: .13em; }
+.page h1 { margin: 0; font-size: clamp(36px, 7vw, 56px); letter-spacing: -.06em; line-height: 1.05; }
+.page > p:not(.kicker) { color: #65736c; }
+.page section { margin-top: 24px; padding-top: 18px; border-top: 1px solid #dce5dc; }
+.page h2 { margin: 0 0 7px; font-size: 19px; letter-spacing: -.03em; }
+.page section p { margin: 0; color: #65736c; }
+.footer { margin-top: 34px; color: #65736c; font-size: 13px; }

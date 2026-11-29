@@ -8,6 +8,7 @@ import {
   Search, ShieldCheck, UserRound, UserRoundPlus, Users, X,
 } from 'lucide-react';
 import AccountDetails from '@/components/AccountDetails';
+import CommunityModeration from '@/components/CommunityModeration';
 import ProfileMenu from '@/components/ProfileMenu';
 import { supabase } from '@/lib/supabase';
 import type { AccountRole } from '@/lib/account-roles';
@@ -282,6 +283,7 @@ function SignedInDashboard({ session }: { session: Session }) {
               <button className="admin-button" type="button" disabled={pending || !!changing || !data.hasMore} onClick={() => setPage(value => value + 1)}>Next <ChevronRight size={16} /></button>
             </nav>
           </section>
+          <CommunityModeration accessToken={session.access_token}/>
         </>}
       </>}
     </main>

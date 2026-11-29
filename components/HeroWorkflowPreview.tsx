@@ -94,7 +94,7 @@ const scenes = [
   ),
  },
 ];
-const SCENE_DURATION = 3400;
+const SCENE_DURATION = 2800;
 
 /** Plays the sample interview workflow and lets visitors inspect each scene directly. */
 export default function HeroWorkflowPreview(){
@@ -106,7 +106,7 @@ export default function HeroWorkflowPreview(){
  const panelId = useId();
  const scene = scenes[index];
  const atEnd = index === scenes.length - 1;
- const playing = autoplay && !atEnd && motionEnabled && inView;
+ const playing = autoplay && motionEnabled && inView;
 
  useEffect(()=>{
   // Subscribe to motion preference changes so the preview can stop autoplay while mounted.
@@ -126,22 +126,23 @@ export default function HeroWorkflowPreview(){
   return () => observer.disconnect();
  },[]);
  useEffect(()=>{
-  // Schedule a single advance and ignore a timer whose scene was already changed by the visitor.
+  // Keep the overview moving while visible, including looping back to the first step.
   if (!playing) return;
-  const timer = window.setTimeout(()=>setIndex(current=>current===index ? index+1 : current),SCENE_DURATION);
+  const timer = window.setTimeout(()=>setIndex(current=>current===index ? (index+1)%scenes.length : current),SCENE_DURATION);
   return () => window.clearTimeout(timer);
  },[index,playing]);
 
- const playbackLabel = atEnd ? "Replay preview" : autoplay ? "Pause preview" : "Play preview";
- const PlaybackIcon = atEnd ? RotateCcw : autoplay ? Pause : Play;
+ const replaying = atEnd && !autoplay;
+ const playbackLabel = replaying ? "Replay preview" : autoplay ? "Pause preview" : "Play preview";
+ const PlaybackIcon = replaying ? RotateCcw : autoplay ? Pause : Play;
 
  return (
   <figure className={styles.frame} ref={frame} aria-label="From a role-specific interview plan to confident practice" data-playing={playing}>
    <div className={styles.header}>
     <span className={styles.headerTitle}><LayoutPanelTop size={16} aria-hidden="true"/> Example workspace</span>
     {motionEnabled&&<button type="button" className={styles.playback} aria-label={playbackLabel} title={playbackLabel} onClick={()=>{
-     // Replay starts at the first scene. Otherwise the control simply toggles autoplay.
-     if(atEnd){
+     // Replay starts at the first scene; otherwise the control toggles autoplay.
+     if(replaying){
       setIndex(0);
       setAutoplay(true);
      }else{
@@ -151,9 +152,13 @@ export default function HeroWorkflowPreview(){
    </div>
    <div id={panelId} className={styles.stage}>
     <div key={scene.id} className={styles.scene}>
+     <p className={styles.stageLabel}>STEP {index+1} OF {scenes.length} · {scene.label}</p>
      <h3 className={styles.title}>{scene.title}</h3>
      <div className={styles.content}>{scene.preview}</div>
     </div>
+   </div>
+   <div className={styles.processProgress} role="progressbar" aria-label="Platform walkthrough" aria-valuemin={1} aria-valuemax={scenes.length} aria-valuenow={index+1} aria-valuetext={`Step ${index+1} of ${scenes.length}: ${scene.label}`}>
+    <span style={{width:`${((index+1)/scenes.length)*100}%`}}/>
    </div>
    <div className={styles.steps} role="group" aria-label="Preview steps">
     {scenes.map(({id,label,icon:Icon},i)=>(

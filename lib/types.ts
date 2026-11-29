@@ -181,6 +181,8 @@ export interface PrepWorkspace {
   voiceAttempts?: VoiceAttempt[];
   mockInterviewSessions?: MockInterviewSession[];
   companyInsightInteractions?: string[];
+  communityInsightBookmarks?: string[];
+  interviewChecklist?: Record<string,boolean>;
   sections?: PrepSection[];
   roadmaps?: Record<string, Roadmap>;
   activeRoadmapId?: string;

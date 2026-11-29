@@ -8,7 +8,7 @@ import {
   Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck,
   ClipboardList, Clock3, Code2, Copy, Database, ExternalLink, Eye, EyeOff,
   FileDown, FileText, Filter, Flag, Globe2, GraduationCap, Layers3, Lightbulb,
-  LayoutDashboard, Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, Menu, MessageCircleQuestion,
+  LayoutDashboard, Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, Menu, MessageCircle, MessageCircleQuestion,
   MessageSquareText, Mic, Moon, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw,
   Save, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star,
   Sun, Target, Timer, Trash2, TrendingUp, UploadCloud, WandSparkles, Terminal, X,
@@ -35,9 +35,12 @@ import { supabaseGoogleConfigured } from '@/lib/supabase-config';
 import { validateCompanyLinks } from '@/lib/company-links';
 import { isSavedWorkspace, mergeWorkspaces, selectWorkspace } from '@/lib/workspace-recovery';
 import { isAdminRole, type AccountRole } from '@/lib/account-roles';
+import { recordPrepStudioEvent } from '@/lib/analytics-client';
 import AccountDetails from '@/components/AccountDetails';
 import ProfileMenu from '@/components/ProfileMenu';
 import SignInPreview from '@/components/SignInPreview';
+import CommunityResearchPanel from '@/components/CommunityResearchPanel';
+import InterviewDayChecklist from '@/components/InterviewDayChecklist';
 import '@/app/workspace-ux.css';
 
 const googleSignInAvailable = supabaseGoogleConfigured();
@@ -400,6 +403,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   if(!(event.target instanceof Element))return;
   const link=event.target.closest("a[href]");
   if(!(link instanceof HTMLAnchorElement))return;
+  if(new URL(link.href).pathname.startsWith("/community/"))return;
   const sourceUrl=sourceUrlKey(link.href);
   if(!sourceUrl)return;
   patchCurrent(w=>{
@@ -524,6 +528,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   if(profile.company.trim().length<2||profile.role.trim().length<2){setError("Enter the company name and job title to continue.");return;}
   if(!validatePlanInputs(profile))return;
   const workspace=makeSelfGuidedWorkspace(profile);
+  recordPrepStudioEvent('plan_created');
   setWorkspaces(previous=>[workspace,...previous]);setActiveId(workspace.id);go("plan");
   notice("Your self-guided interview plan is ready.");
  };
@@ -537,6 +542,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
    const result=await response.json();signal.throwIfAborted();if(response.status===401&&supabase&&!session)setShowAuth(true);if(!response.ok)throw new Error(result.error||"Research failed.");
    const now=new Date().toISOString();
    const w:PrepWorkspace={id:crypto.randomUUID(),profile:result.profile,research:result.research,data:result.data,createdAt:now,updatedAt:now,completed:{},bookmarks:{},answers:{},feedbacks:{}};
+   recordPrepStudioEvent('plan_created');
    setWorkspaces(prev=>[w,...prev]);setActiveId(w.id);go("plan");notice(result.limitedPack?"Research complete. Your low-cost starter pack is ready; add targeted questions in My interview builder.":"Research and personalized interview packet generated.");
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Unable to prepare the interview.");}
   finally{if(!signal.aborted)setPending(false);}
@@ -673,6 +679,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
      <h2 id={`workspace-nav-${index}`}>{group.label}</h2>
      {group.items.map(({id,icon:Icon})=><button key={id} aria-current={view===id?"page":undefined} className={`nav-item ${view===id?"nav-active":""}`} onClick={()=>go(id)}><Icon size={17} aria-hidden="true"/><span>{TITLE[id]}</span></button>)}
     </div>)}
+     <a className="nav-item pc-community-nav" href="/community"><MessageCircle size={17} aria-hidden="true"/><span>Community</span></a>
    </nav>}
    <div className="sidebar-section sidebar-recents">Your plans <span>{workspaces.length}</span></div>
    <div className="workspace-list">
@@ -820,6 +827,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
         <button className="text-action" onClick={()=>go("bank")}>Browse questions <ArrowRight size={16}/></button>
        </section>}
       </div>
+      <InterviewDayChecklist values={active.interviewChecklist||{}} onChange={(id,checked)=>patchCurrent(workspace=>({...workspace,interviewChecklist:{...workspace.interviewChecklist,[id]:checked}}))}/>
      </>}
 
      {view==="research"&&<div className="research-grid" onClickCapture={trackCompanyInsight}><div className="panel research-main"><div className="panel-title-row"><div><div className="section-kicker">PUBLIC-WEB RESEARCH · {fmtDate(active.research.searchedAt)}</div><h2>Company intelligence briefing</h2></div><Pill tone={active.research.verification==='source-linked'?"green":"amber"}>{active.research.verification==='source-linked'?"Citation-backed research":active.research.verification==='limited-provider'?"Unverified link list":active.research.verification==='self-guided'?"Self-guided plan":"Sample / unverified"}</Pill></div><div className="research-callout"><ShieldCheck size={19}/><p>Links and interview reports are surfaced from public information. If a claim is not supported by a visible source, treat it as a research lead rather than a confirmed fact.</p></div>{active.research.verification==='limited-provider'&&<div className="info-strip">This lower-cost provider returns URLs as text, not validated provider citation annotations. Treat the report as preliminary research and check each source yourself. No question is labeled as previously asked.</div>}
@@ -828,7 +836,12 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
       <ResearchText research={active.research}/></div>
       <aside className="research-aside"><section className="panel"><div className="section-kicker">RESEARCH TRAIL</div><h3>Sources consulted <span className="count-badge">{active.research.sources.length}</span></h3><div className="source-list">{active.research.sources.length?active.research.sources.map((s,i)=><SourceLink key={`${s.url}-${i}`} {...s}/>):<p className="small-muted">No sources in this demo. Generate a new workspace with live research enabled to see source links.</p>}</div></section>
       <section className="panel"><div className="section-kicker">OPEN QUESTIONS</div><h3>What we couldn&apos;t verify</h3><div className="unknown-list">{active.data.unknowns.map((s,i)=><div key={i}><CircleHelp size={17}/><p>{s}</p></div>)}</div></section>
-      <section className="panel"><div className="section-kicker">ROLE SKILLS & SIGNALS</div><div className="tag-wrap">{active.data.techSignals.map((s,i)=><span className="tag-plain" key={i}>{s}</span>)}</div></section></aside></div>}
+      <section className="panel"><div className="section-kicker">ROLE SKILLS & SIGNALS</div><div className="tag-wrap">{active.data.techSignals.map((s,i)=><span className="tag-plain" key={i}>{s}</span>)}</div></section>
+      <CommunityResearchPanel company={active.profile.company.replace(" (DEMO)","")} role={active.profile.role} savedIds={active.communityInsightBookmarks||[]} onSave={(id,saved)=>patchCurrent(workspace=>{
+       const current=workspace.communityInsightBookmarks||[];
+       return {...workspace,communityInsightBookmarks:saved?[...new Set([...current,id])]:current.filter(item=>item!==id)};
+      })}/>
+     </aside></div>}
 
      {view==="bank"&&<><div className="panel library-bar"><div><h2>Questions built for this role</h2><p>Short Q&A and realistic scenarios focused on {active.profile.role}, including practical workflows, domain knowledge and behavioral judgment.</p></div><div className="library-count">{filteredQuestions.length} / {active.data.questions.length}</div></div><div className="filter-row"><div className="searchbox"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search topics, scenarios, or questions…" aria-label="Search interview questions"/></div><div className="filter-scroller">{(["all",...CATEGORIES,"saved"] as const).map(category=><button key={category} onClick={()=>setFilter(category)} className={`filter-pill ${filter===category?"active":""}`}>{category==="all"?"All topics":category==="saved"?`★ Saved (${bookmarked})`:categoryLabel[category]}</button>)}</div></div><div className="question-grid">{filteredQuestions.length?filteredQuestions.map((q,i)=><article className="panel question-card" key={q.id}><div className="question-top"><div className="question-meta"><Pill tone={q.category==="behavioral"?"violet":q.category==="coding"?"green":"default"}>{CAT_LABEL[q.category]}</Pill><span className="difficulty-label">{q.format==="short"?"Quick Q&A":q.format==="scenario"?"Scenario":q.difficulty}</span><span className="dot-separator">·</span><span>{q.topic}</span></div><button className="icon-btn" title="Bookmark question" aria-label="Bookmark question" onClick={()=>patchCurrent(w=>({...w,bookmarks:{...w.bookmarks,[q.id]:!w.bookmarks[q.id]}}))}>{active.bookmarks[q.id]?<BookmarkCheck size={19} className="bookmarked"/>:<Bookmark size={19}/>}</button></div><span className="scenario-kicker">REAL-WORLD CONTEXT</span><p className="scenario-text">{q.scenario}</p><h3>{q.question}</h3><div className="pc-question-provenance"><span>{q.confidence==='publicly reported'?'Direct public interview report':'Deep-research-inspired practice'}</span>{(q.supportingSources||[]).length>0?<span>{(q.supportingSources||[]).slice(0,2).map((url,i)=><a key={url} href={url} target="_blank" rel="noopener noreferrer">Related source {i+1} ↗</a>)}</span>:<small>Not a confirmed employer interview question</small>}</div><div className="question-actions"><button className="text-action" onClick={()=>setOpenAnswer(v=>({...v,[q.id]:!v[q.id]}))}>{openAnswer[q.id]?<EyeOff size={16}/>:<Eye size={16}/>} {openAnswer[q.id]?"Hide model answer":"Reveal model answer"} <ChevronDown size={14}/></button><div><button className="subtle-action" onClick={()=>patchCurrent(w=>({...w,completed:{...w.completed,[q.id]:!w.completed[q.id]}}))}>{active.completed[q.id]?<CheckCircle2 size={16}/>:<Check size={16}/>} {active.completed[q.id]?"Confident":"Mark confident"}</button><button className="subtle-action" onClick={()=>{setPracticeId(q.id);go("practice");}}><Play size={15}/> Practice</button></div></div>{openAnswer[q.id]&&<div className="answer-panel"><div className="answer-kicker"><CheckCircle2 size={16}/> REFERENCE ANSWER</div><p className="answer-text">{q.answer}</p><h4>Why it matters for this role</h4><p>{q.why}</p><h4>What interviewers look for</h4><ul>{q.signals.map((s,j)=><li key={j}>{s}</li>)}</ul><h4>Likely follow-ups</h4><ul>{q.followUps.map((s,j)=><li key={j}>{s}</li>)}</ul><div className="confidence-note">{q.confidence==="publicly reported"&&q.sourceUrl?<a href={q.sourceUrl} target="_blank" rel="noopener noreferrer">Publicly reported question · View source <ExternalLink size={13}/></a>:"Role-aligned practice question — not a confirmed employer interview question"}</div></div>}</article>):<EmptyStatus icon={Search} title="No questions found" description="Try another search term or filter." action={<button className="secondary-btn" onClick={()=>{setSearch("");setFilter("all");}}>Clear filters</button>}/>}</div></>}
 

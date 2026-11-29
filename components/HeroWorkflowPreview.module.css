@@ -81,6 +81,14 @@
   background-size: auto, 22px 22px, 22px 22px, auto;
 }
 
+.stageLabel {
+  margin: 0 0 8px;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
 .scene {
   min-width: 0;
   animation: scene-in 340ms cubic-bezier(.22, 1, .36, 1) both;
@@ -295,6 +303,19 @@
   animation: progress-in 650ms 120ms cubic-bezier(.31, .72, .37, 1) both;
 }
 
+.processProgress {
+  height: 3px;
+  overflow: hidden;
+  background: #39483d;
+}
+
+.processProgress span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transition: width 300ms ease;
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -383,6 +404,7 @@
   .progressTrack span,
   .frame[data-playing="true"] .waveBar { animation: none; }
 
+  .processProgress span,
   .playback,
   .step { transition: none; }
 }

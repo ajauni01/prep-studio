@@ -6,6 +6,7 @@ import type {AskQuestion,Feedback,MockInterviewMode,MockInterviewSession,PrepWor
 import {AUDIO_UPLOAD_TOO_LARGE,MAX_AUDIO_UPLOAD_BYTES} from '@/lib/audio-limits';
 import LiveCodingCoach from '@/components/LiveCodingCoach';
 import CodingStudio from '@/components/CodingStudio';
+import { recordPrepStudioEvent } from '@/lib/analytics-client';
 
 type Mode=MockInterviewMode;
 type Format='answer'|'live';
@@ -208,6 +209,7 @@ export default function VoiceInterview({active,onChange,authHeaders,resumeContex
  /** Start a full multi-round mock using only stages with available workspace prompts. */
  const startFullMock=()=>{
   if(!fullMockModes.length||answerInProgress)return;
+  recordPrepStudioEvent('mock_started');
   const runId=crypto.randomUUID();
   setFullMockRunId(runId);setFullMockStage(0);setFullMockComplete(false);setFullMockScores([]);
   setMode(fullMockModes[0]);setFormat('live');setIndex(0);setStageStartedAt(new Date().toISOString());setFeedback(null);setError('');setStatus('');

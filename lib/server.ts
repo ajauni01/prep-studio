@@ -61,6 +61,8 @@ const dailyLimits = {
   feedback: ['DAILY_FEEDBACK_LIMIT', 60],
   execute: ['DAILY_EXECUTION_LIMIT', 80],
   audio: ['DAILY_AUDIO_LIMIT', 20],
+  community: ['DAILY_COMMUNITY_LIMIT', 30],
+  analytics: ['DAILY_ANALYTICS_LIMIT', 100],
 } as const;
 /** Check for a configured shared quota backend without sending a request to it. */
 export function distributedRateLimitConfigured() {
