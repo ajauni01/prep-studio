@@ -1,4 +1,5 @@
 import {AIRequestError} from '@/lib/ai-errors';
+import {validateCompanyLinks} from '@/lib/company-links';
 import {groqChat} from '@/lib/groq';
 import {getResearchProvider,researchUnavailable} from '@/lib/research-provider';
 import {runPrepStudioManager} from "@/lib/agent-orchestrator";
@@ -115,8 +116,13 @@ export async function POST(request:Request) {
   if (Number(request.headers.get("content-length")||0)>40000) return respondError("Request is too large.",413);
   let input:unknown;
   try { input = await request.json(); } catch { return respondError("Invalid JSON."); }
-  const p = cleanProfile((input as {profile?:unknown})?.profile);
-  if (!p) return respondError("Enter a valid company name and role.");
+  const submitted = (input as {profile?:unknown})?.profile;
+  const profile = cleanProfile(submitted);
+  if (!profile) return respondError("Enter a valid company name and role.");
+  // Use the submitted values so a truncated link cannot pass validation.
+  const links = validateCompanyLinks(submitted);
+  if (!links.ok) return respondError(links.message);
+  const p = {...profile, companyUrl:links.companyUrl, jobUrl:links.jobUrl};
   if (!await checkLimit(auth.identifier,"generate",request)) return respondError("Daily research limit reached. Try again tomorrow.",429);
   try {
     // The manager coordinates all specialists; a failed stage never returns a partial package.

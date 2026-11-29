@@ -18,6 +18,13 @@ const Editor=dynamic(()=>import('@monaco-editor/react'),{ssr:false,loading:()=> 
 // The loading callback shows progress while the sandbox bundle downloads.
 const ReactPlayground=dynamic(()=>import('@/components/ReactPlayground'),{ssr:false,loading:()=> <div className="rride-editor-loading"><LoaderCircle size={18} className="spin"/> Loading React preview…</div>});
 type Tab='compiler'|'sql'|'react'|'javascript'|'qa';
+type CodingStudioProps={
+ active:PrepWorkspace;
+ onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;
+ authHeaders:()=>Promise<Record<string,string>>;
+ initialEnvironment?:Exclude<Tab,'qa'>;
+ showShortAnswers?:boolean;
+};
 type ConsoleTab='results'|'input'|'review';
 type TestResult={label:string;hidden:boolean;passed:boolean;input?:string;expected?:string;actual?:string;status:string;stderr:string;compileOutput:string;time?:string;memory?:number|null};
 type Execution={mode:'custom'|'tests';passed?:number;total?:number;results?:TestResult[];result?:{stdout:string;stderr:string;compileOutput:string;message:string;status:string;time:string;memory:number|null}};
@@ -42,8 +49,9 @@ const SUITES:[Tab,string,string][]=[['compiler','Coding challenges','</>'],['sql
 const displayTime=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 
 /** Hosts the coding, SQL, React, JavaScript, and short-answer practice modes for one workspace. */
-export default function CodingStudio({active,onChange,authHeaders}:{active:PrepWorkspace;onChange:(fn:(w:PrepWorkspace)=>PrepWorkspace)=>void;authHeaders:()=>Promise<Record<string,string>>}){
- const [tab,setTab]=useState<Tab>('compiler');
+export default function CodingStudio({active,onChange,authHeaders,initialEnvironment='compiler',showShortAnswers=true}:CodingStudioProps){
+ const [tab,setTab]=useState<Tab>(initialEnvironment);
+ const suites=showShortAnswers?SUITES:SUITES.filter(([id])=>id!=='qa');
  const [practiceTrack,setPracticeTrack]=useState<PracticeTrack>(()=>isPracticeTrack(active.answers['pro:practice-track'])?active.answers['pro:practice-track'] as PracticeTrack:'problem-solving');
  const [taskId,setTaskId]=useState(JUDGE_CHALLENGES[0].id);
  const [customTickets,setCustomTickets]=useState<CustomTicket[]>(()=>readSavedTickets(active.answers));
@@ -191,12 +199,12 @@ export default function CodingStudio({active,onChange,authHeaders}:{active:PrepW
 
  return <div className={`rride ${focus?'rride-focus':''} ${theme==='light'?'rride-light':''}`}>
   <div className="rride-heading">
-   <div><span className="rride-eyebrow"><Terminal size={14}/> PREP STUDIO / PRACTICE</span><h2>Interview practice studio</h2><p>Choose coding, SQL, or short-answer Q&A for your profession. Work through challenges and save your progress.</p></div>
+   <div><span className="rride-eyebrow"><Terminal size={14}/> PREP STUDIO / PRACTICE</span><h2>{showShortAnswers?'Interview practice studio':'Coding sandbox'}</h2><p>{showShortAnswers?'Choose coding, SQL, or short-answer Q&A for your profession. Work through challenges and save your progress.':'Edit code and run tests in the browser, or choose a coding, SQL, or React challenge.'}</p></div>
    <div className="rride-head-buttons"><LiveCodingCoach company={active.profile.company} role={active.profile.role} topic={tab==='qa'?`${active.profile.role} interview Q&A`:currentTask?.title||'Coding challenge'} language={tab==='qa'?'spoken interview':language} scenario={tab==='qa'?active.profile.jobDescription||`${active.profile.role} role-specific interview`:scenario} goal={tab==='qa'?'Answer role-specific short interview questions with concise guidance.':goal} code={tab==='qa'?'':code} authHeaders={authHeaders}/><span className="rride-saved"><Check size={14}/> {recentSaved?'Saving…':'Autosaved'}</span><button className="rride-minimal" onClick={()=>setFocus(!focus)} title={focus?'Exit focus mode (Esc)':'Open fullscreen assessment workspace'}>{focus?<Minimize2 size={17}/>:<Maximize2 size={17}/>} {focus?'Exit focus':'Focus mode'}</button></div>
   </div>
   <div className="rride-appbar">
    <div className="rride-suite-tabs" role="tablist" aria-label="Practice environment">
-    {SUITES.map(([id,label,symbol])=><button role="tab" aria-selected={tab===id} key={id} className={tab===id?'active':''} onClick={()=>switchTab(id)}><span className="rride-suite-symbol">{symbol}</span>{label}</button>)}
+    {suites.map(([id,label,symbol])=><button role="tab" aria-selected={tab===id} key={id} className={tab===id?'active':''} onClick={()=>switchTab(id)}><span className="rride-suite-symbol">{symbol}</span>{label}</button>)}
    </div>
    <span className="rride-session"><span className="rride-session-dot"/> {tab==='compiler'?`${savedCount}/${trackTasks.length} ${practiceTrack==='dotnet'?'.NET':practiceTrack==='dsa'?'DSA':'problem-solving'} labs solved`:'Practice workspace'}</span>
   </div>

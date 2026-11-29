@@ -1,0 +1,158 @@
+.workspace {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 13px;
+  border: 1px solid var(--workspace-line, #dce2d9);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.mode:hover {
+  border-color: var(--workspace-accent, #416b53);
+}
+
+.mode[aria-pressed='true'] {
+  border-color: var(--workspace-accent, #416b53);
+  background: var(--workspace-wash, #eef2eb);
+  color: var(--workspace-ink, #263229);
+  box-shadow: inset 0 0 0 1px var(--workspace-accent, #416b53);
+}
+
+.mode:focus-visible,
+.shortAnswers :is(button, select, input, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--workspace-accent, #416b53);
+  outline-offset: 2px;
+}
+
+.modeIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--workspace-wash, #eef2eb);
+  color: var(--workspace-accent, #416b53);
+}
+
+.mode strong,
+.mode small {
+  display: block;
+}
+
+.mode strong {
+  font-size: 15px;
+}
+
+.mode small {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+  opacity: .85;
+}
+
+.workspace > .shortAnswers {
+  padding: 0;
+}
+
+.answerInput {
+  display: grid;
+  gap: 7px;
+}
+
+.tryPrompt {
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: .85;
+}
+
+.shortAnswers .revealControls {
+  justify-content: flex-start;
+}
+
+.revealControls button,
+.questionControls button {
+  min-height: 40px;
+}
+
+.revealControls button[aria-expanded='true'] {
+  border-color: currentColor;
+}
+
+.hint {
+  padding: 14px;
+  border: 1px solid rgba(157, 122, 68, .35);
+  border-radius: 9px;
+  background: rgba(207, 166, 102, .12);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.hint p {
+  margin-top: 4px;
+}
+
+.example ul {
+  margin: 6px 0 12px;
+  padding-left: 20px;
+  white-space: normal;
+}
+
+.example ul:last-child {
+  margin-bottom: 0;
+}
+
+.builder summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+
+.builder summary::-webkit-details-marker {
+  display: none;
+}
+
+.builder[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.generator {
+  display: grid;
+  gap: 12px;
+  margin-top: 15px;
+}
+
+.generator > small {
+  opacity: .8;
+}
+
+@media (max-width: 560px) {
+  .modes {
+    grid-template-columns: 1fr;
+  }
+
+  .mode {
+    min-height: 62px;
+  }
+}

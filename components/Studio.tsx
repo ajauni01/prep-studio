@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck,
@@ -8,10 +8,11 @@ import {
   Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck,
   ClipboardList, Clock3, Code2, Copy, Database, ExternalLink, Eye, EyeOff,
   FileDown, FileText, Filter, Flag, Globe2, GraduationCap, Layers3, Lightbulb,
-  Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, Menu, MessageCircleQuestion,
-  MessageSquareText, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw,
+  LayoutDashboard, Link2, ListChecks, LoaderCircle, LockKeyhole, LogIn, Menu, MessageCircleQuestion,
+  MessageSquareText, Mic, Moon, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw,
   Save, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star,
-  Target, Timer, Trash2, TrendingUp, UploadCloud, WandSparkles, Terminal, X,
+  Sun, Target, Timer, Trash2, TrendingUp, UploadCloud, WandSparkles, Terminal, X,
+  type LucideIcon,
 } from "lucide-react";
 import {
   CATEGORIES, STACK_SUGGESTIONS, categoryLabel, initialProfile,
@@ -20,7 +21,8 @@ import {
 } from "@/lib/types";
 import { makeDemoWorkspace } from "@/lib/demo";
 import { makeSelfGuidedWorkspace } from "@/lib/self-guided";
-import CodingStudio from "./CodingStudio";
+import RoleQuestions from "./RoleQuestions";
+import BehavioralPractice from "./BehavioralPractice";
 import VoiceInterview from "./VoiceInterview";
 import PrepPlanBuilder from "./PrepPlanBuilder";
 import RoadmapStudio from "./RoadmapStudio";
@@ -29,6 +31,8 @@ import {ROLE_FAMILIES,inferRoleFamily,roleFamilyDetails} from "@/lib/role-famili
 import OnboardingExperience from "./OnboardingExperience";
 import { createWorkspaceClient, supabase } from "@/lib/supabase";
 import { supabaseGoogleConfigured } from '@/lib/supabase-config';
+import { validateCompanyLinks } from '@/lib/company-links';
+import { isSavedWorkspace, mergeWorkspaces, selectWorkspace } from '@/lib/workspace-recovery';
 import { isAdminRole, type AccountRole } from '@/lib/account-roles';
 import AccountDetails from '@/components/AccountDetails';
 import ProfileMenu from '@/components/ProfileMenu';
@@ -37,20 +41,29 @@ import '@/app/workspace-ux.css';
 
 const googleSignInAvailable = supabaseGoogleConfigured();
 
-type View = "builder" | "create" | "overview" | "research" | "bank" | "practice" | "lab" | "voice" | "mock" | "interviewer" | "plan" | "settings";
+type View = "builder" | "create" | "overview" | "research" | "bank" | "practice" | "role" | "behavioral" | "voice" | "mock" | "interviewer" | "plan" | "settings";
 type ApiStatus = {configured:boolean;authEnabled:boolean;accessCodeRequired:boolean;rateLimitConfigured:boolean;publicEnabled:boolean};
 type MockResume = {workspaceId:string;text:string;error?:string};
-const TITLE:Record<View,string>={builder:"Interview builder",create:"New plan",overview:"Overview",research:"Company research",bank:"Question bank",practice:"Practice answers",lab:"Coding lab",voice:"Mock interviews",mock:"Timed quiz",interviewer:"Questions to ask",plan:"My roadmap",settings:"Settings"};
-const NAV: {label:string;items:{id:View;icon:typeof Layers3}[]}[] = [
- {label:"Prepare",items:[
-  {id:"overview",icon:Layers3},{id:"plan",icon:CalendarDays},{id:"research",icon:Globe2},
- ]},
- {label:"Practice",items:[
-  {id:"practice",icon:BookOpen},{id:"voice",icon:BrainCircuit},{id:"lab",icon:Terminal},
- ]},
- {label:"More tools",items:[
-  {id:"bank",icon:ClipboardList},{id:"mock",icon:Timer},{id:"builder",icon:ListChecks},{id:"interviewer",icon:MessageCircleQuestion},
- ]},
+type Theme = "light" | "dark";
+const THEME_KEY = "prep-studio:theme";
+const TITLE:Record<View,string>={builder:"Interview builder",create:"New plan",overview:"My Dashboard",research:"Company research",bank:"Question bank",practice:"Answer feedback",role:"Role questions",behavioral:"Behavioral",voice:"Mock interview",mock:"Timed quiz",interviewer:"Questions to ask",plan:"My roadmap",settings:"Settings"};
+const PLAN_ACTIONS = [
+ {id:"plan",icon:CalendarDays,description:"See what to study next."},
+ {id:"role",icon:Code2,description:"Practice technical skills and short answers."},
+ {id:"behavioral",icon:BookOpen,description:"Practice telling stories from your experience."},
+ {id:"voice",icon:Mic,description:"Rehearse out loud and get feedback."},
+] as const;
+const MORE_TOOLS = [
+ {id:"bank",icon:ClipboardList},{id:"practice",icon:MessageSquareText},
+ {id:"mock",icon:Timer},{id:"builder",icon:ListChecks},{id:"interviewer",icon:MessageCircleQuestion},
+] as const;
+const NAV: {label:string;items:{id:View;icon:LucideIcon}[]}[] = [
+ {label:"Prepare",items:[{id:"overview",icon:LayoutDashboard},{id:"plan",icon:CalendarDays},{id:"research",icon:Globe2}]},
+ {label:"Practice",items:PLAN_ACTIONS.filter(item=>item.id!=="plan")},
+ {label:"More tools",items:[...MORE_TOOLS]},
+];
+const WORKSPACE_KEYS = [
+ "roleready:workspaces","roleready:active","roleready:onboarding-profile","roleready:onboarding-stage",
 ];
 const CAT_LABEL:Record<Category,string>={technical:"Technical",behavioral:"Behavioral",coding:"Coding",system_design:"System design"};
 /** Format a workspace date in the browser’s locale, falling back to the input if formatting throws. */
@@ -128,6 +141,20 @@ function StudioLoading({landingDetails}:{landingDetails?:ReactNode}){
  return <><div className="pc-studio-loading" role="status">Opening Prep Studio…</div>{landingDetails}</>;
 }
 
+/** Read the shared appearance preference, with system appearance as the default. */
+function readTheme(): Theme | null {
+ try {
+  const value=localStorage.getItem(THEME_KEY);
+  return value==="light"||value==="dark"?value:null;
+ } catch { return null; }
+}
+
+/** Open only the cached plans belonging to this browser account. */
+function readCachedWorkspaces(ownerKey:string) {
+ const value:unknown=JSON.parse(localStorage.getItem(`roleready:workspaces:${ownerKey}`)||"[]");
+ return Array.isArray(value)?value.filter(isSavedWorkspace):[];
+}
+
 /** Track the current Supabase session and isolate the workspace tree when account ownership changes. */
 export default function Studio({landingDetails}:{landingDetails?:ReactNode}={}){
  const [account,setAccount]=useState<StudioAccount|null>(null);
@@ -178,7 +205,16 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const [forceOnboarding,setForceOnboarding]=useState(false);
  const [workspaces,setWorkspaces]=useState<PrepWorkspace[]>([]);
  const [activeId,setActiveId]=useState("");
- const [view,setView]=useState<View>("create");
+ const [requestedView,setView]=useState<View|null>(null);
+ const [browserPlan,setBrowserPlan]=useState<PrepWorkspace|null>(null);
+ const [cloudState,setCloudState]=useState<"loading"|"ready"|"error">(workspaceClient?"loading":"ready");
+ const [cloudRetry,setCloudRetry]=useState(0);
+ const [saveError,setSaveError]=useState(false);
+ const savedVersions=useRef(new Map<string,string>());
+ const pendingSave=useRef<Promise<boolean>|null>(null);
+ const deletedPlans=useRef(new Set<string>());
+ const [theme,setTheme]=useState<Theme|null>(null);
+ const [systemDark,setSystemDark]=useState(false);
  const [mobileMenu,setMobileMenu]=useState(false);
  const [form,setForm]=useState<Profile>(initialProfile);
  const [researchFirst,setResearchFirst]=useState(false);
@@ -211,10 +247,31 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const [quizElapsed,setQuizElapsed]=useState(0);
  const [quizDraft,setQuizDraft]=useState<Record<string,number>>({});
  const setupResumeInput=useRef<HTMLInputElement>(null);
+ const setupResumeButton=useRef<HTMLButtonElement>(null);
  const importRef=useRef<HTMLInputElement|null>(null);
- const active=workspaces.find(w=>w.id===activeId)||null;
+ const active=selectWorkspace(workspaces,activeId);
+ const view=requestedView??(active||browserPlan?"overview":"create");
+ const dark=theme===null?systemDark:theme==="dark";
+ const themeAction=dark?"Switch to light mode":"Switch to dark mode";
  const selectedResume=mockResume?.workspaceId===active?.id?mockResume:null;
  const onboardingKey=session?.user.id?`roleready:onboarding-done:${session.user.id}`:"roleready:onboarding-done:guest";
+ // Keep a single appearance preference as the visitor moves between landing, setup, and the dashboard.
+ useLayoutEffect(()=>{
+  const media=window.matchMedia("(prefers-color-scheme: dark)");
+  const syncSystem=()=>setSystemDark(media.matches);
+  const syncTheme=(event:StorageEvent)=>{if(event.key===THEME_KEY||event.key===null)setTheme(readTheme());};
+  setTheme(readTheme());
+  syncSystem();
+  media.addEventListener("change",syncSystem);
+  window.addEventListener("storage",syncTheme);
+  return()=>{media.removeEventListener("change",syncSystem);window.removeEventListener("storage",syncTheme);};
+ },[]);
+ /** Apply the same theme to all views and remember it across visits. */
+ const toggleTheme=()=>{
+  const next=dark?"light":"dark";
+  setTheme(next);
+  try{localStorage.setItem(THEME_KEY,next);}catch{/* Keep the selected theme for this visit. */}
+ };
  // Read the completion flag after mounting, when browser storage is available.
  useEffect(()=>{
    if(!hydrated)return;
@@ -246,52 +303,78 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  useEffect(()=>{
   setHydrated(true);
   fetch("/api/status",{cache:"no-store",signal}).then(r=>r.json()).then(setApi).catch(()=>{});
-  setAccessCode(sessionStorage.getItem("roleready:access-code")||"");
+  try{setAccessCode(sessionStorage.getItem("roleready:access-code")||"");}catch{/* Access codes are optional. */}
  },[signal]);
  // Load the owner’s cached workspaces and selection before enabling writes.
  useEffect(()=>{
   if(!hydrated||signal.aborted)return;
   try{
-   const data=localStorage.getItem(`roleready:workspaces:${ownerKey}`);
-   const saved=data?JSON.parse(data):[];
-   setWorkspaces(Array.isArray(saved)?saved.filter(x=>x&&x.id&&x.profile&&x.data):[]);
-   const id=localStorage.getItem(`roleready:active:${ownerKey}`)||"";
-   setActiveId(id);
-   setView(id?"overview":"create");
+   setWorkspaces(mergeWorkspaces(readCachedWorkspaces(ownerKey),[]));
+   setActiveId(localStorage.getItem(`roleready:active:${ownerKey}`)||"");
   }catch{setWorkspaces([]);setActiveId("");}
+  if(ownerKey!=="guest"){
+   try{
+    const localPlans=readCachedWorkspaces("guest").filter(plan=>!plan.profile.company.includes("(DEMO)"));
+    setBrowserPlan(selectWorkspace(localPlans,localStorage.getItem("roleready:active:guest")||""));
+   }catch{/* The account can still recover its synced plans. */}
+  }
   setCacheOwner(ownerKey);
  },[ownerKey,hydrated,signal]);
  // Write local changes only after loading the cache for the active owner.
  useEffect(()=>{
   if(!hydrated||cacheOwner!==ownerKey||signal.aborted)return;
-  try{localStorage.setItem(`roleready:workspaces:${ownerKey}`,JSON.stringify(workspaces));localStorage.setItem(`roleready:active:${ownerKey}`,activeId);}catch{notice("Browser storage is full. Export a backup of your workspaces.");}
- },[workspaces,activeId,hydrated,cacheOwner,ownerKey,signal]);
+  try{
+   localStorage.setItem(`roleready:workspaces:${ownerKey}`,JSON.stringify(workspaces));
+   if(active)localStorage.setItem(`roleready:active:${ownerKey}`,active.id);
+   else if(cloudState==="ready")localStorage.removeItem(`roleready:active:${ownerKey}`);
+  }catch{notice("Browser storage is full. Export a backup of your workspaces.");}
+ },[workspaces,active,hydrated,cacheOwner,ownerKey,signal,cloudState]);
  // Merge cloud workspaces by ID and keep the newest update for each record.
  useEffect(()=>{
   if(!workspaceClient||!hydrated||cacheOwner!==ownerKey||signal.aborted)return;
-  let cancelled=false;
-  workspaceClient.from("workspaces").select("data").eq('user_id',ownerKey).order("updated_at",{ascending:false}).limit(100).abortSignal(signal).then(({data,error})=>{
-   if(cancelled||signal.aborted||error||!data)return;
-   const cloud=data.map(x=>x.data as PrepWorkspace).filter(x=>x&&x.id);
-   setWorkspaces(local=>{
-    const all=new Map<string,PrepWorkspace>();
-    for(const w of cloud)all.set(w.id,w);
-    for(const w of local){const prev=all.get(w.id);if(!prev||w.updatedAt>prev.updatedAt)all.set(w.id,w);}
-    return [...all.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-   });
-  });
-  return()=>{cancelled=true;};
- },[workspaceClient,ownerKey,hydrated,cacheOwner,signal]);
+  const controller=new AbortController();
+  const querySignal=AbortSignal.any([signal,controller.signal,AbortSignal.timeout(10_000)]);
+  workspaceClient.from("workspaces").select("data").eq('user_id',ownerKey).order("updated_at",{ascending:false}).limit(100).abortSignal(querySignal).then(({data,error})=>{
+   if(controller.signal.aborted||signal.aborted)return;
+   if(error||!data){setCloudState("error");return;}
+   const cloud=data.map(row=>row.data as unknown).filter(isSavedWorkspace).filter(plan=>!deletedPlans.current.has(plan.id));
+   for(const plan of cloud){
+    const saved=savedVersions.current.get(plan.id);
+    if(!saved||plan.updatedAt>saved)savedVersions.current.set(plan.id,plan.updatedAt);
+   }
+   setWorkspaces(local=>mergeWorkspaces(local,cloud));
+   setCloudState("ready");
+  },()=>{if(!controller.signal.aborted&&!signal.aborted)setCloudState("error");});
+  return()=>controller.abort();
+ },[workspaceClient,ownerKey,hydrated,cacheOwner,signal,cloudRetry]);
+ /** Save changed plans and serialize writes while the user keeps working. */
+ const flushWorkspaces=useCallback(async()=>{
+  if(!workspaceClient)return true;
+  while(pendingSave.current)await pendingSave.current;
+  if(signal.aborted)return false;
+  const rows=workspaces.filter(w=>!deletedPlans.current.has(w.id)&&w.updatedAt>(savedVersions.current.get(w.id)||"")).slice(0,100)
+   .map(w=>({id:w.id,title:`${w.profile.company} — ${w.profile.role}`,data:w,updated_at:w.updatedAt}));
+  if(!rows.length)return true;
+  const request=Promise.resolve(workspaceClient.rpc('sync_prep_workspaces',{p_workspaces:rows})
+   .abortSignal(AbortSignal.any([signal,AbortSignal.timeout(8_000)]))).then(({error})=>{
+    if(error||signal.aborted)return false;
+    for(const row of rows){
+     if(row.updated_at>(savedVersions.current.get(row.id)||""))savedVersions.current.set(row.id,row.updated_at);
+    }
+    return true;
+   },()=>false);
+  pendingSave.current=request;
+  const saved=await request;
+  pendingSave.current=null;
+  if(!signal.aborted)setSaveError(!saved);
+  return saved;
+ },[workspaceClient,workspaces,signal]);
  // Debounce cloud sync so typing an answer does not cause a write on each keystroke.
  useEffect(()=>{
-  if(!workspaceClient||!hydrated||cacheOwner!==ownerKey||!workspaces.length||signal.aborted)return;
-  const timeout=setTimeout(()=>{
-   if(signal.aborted)return;
-   const rows=workspaces.slice(0,100).map(w=>({id:w.id,title:`${w.profile.company} — ${w.profile.role}`,data:w,updated_at:w.updatedAt}));
-   workspaceClient.rpc('sync_prep_workspaces',{p_workspaces:rows}).abortSignal(signal).then(({error})=>{if(error&&!signal.aborted)notice('Cloud sync is unavailable. Your changes are saved in this browser.');});
-  },1400);
+  if(!workspaceClient||cacheOwner!==ownerKey||cloudState!=="ready")return;
+  const timeout=setTimeout(()=>void flushWorkspaces(),350);
   return()=>clearTimeout(timeout);
- },[workspaces,workspaceClient,ownerKey,hydrated,cacheOwner,signal]);
+ },[flushWorkspaces,workspaceClient,ownerKey,cacheOwner,cloudState]);
  // Derive elapsed time from the start timestamp so a delayed interval does not lose seconds.
  useEffect(()=>{
   if(!quizStarted)return;
@@ -320,6 +403,21 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  const patchCurrent=(fn:(w:PrepWorkspace)=>PrepWorkspace)=>{if(active)updateWorkspace(active.id,fn);};
  /** Open a workspace view, close mobile navigation, and clear the previous view’s error. */
  const go=(v:View)=>{setView(v);setMobileMenu(false);setError("");window.scrollTo({top:0,behavior:"instant"});};
+ /** Return to the most recently selected plan, or the first saved plan if selection is stale. */
+ const goDashboard=()=>{
+  if(!active&&workspaces[0])setActiveId(workspaces[0].id);
+  go("overview");
+ };
+ /** Import a browser-only plan into the signed-in account after the user chooses to keep it. */
+ const importBrowserPlan=()=>{
+  if(!browserPlan)return;
+  const plan=browserPlan;
+  setWorkspaces(previous=>mergeWorkspaces(previous,[plan]));
+  setActiveId(plan.id);
+  setBrowserPlan(null);
+  go("overview");
+  notice("Your browser plan is now in My Dashboard.");
+ };
  /** Select a different workspace and reset the prior quiz draft and practice selection. */
  const pickWorkspace=(id:string)=>{setActiveId(id);go("overview");setQuizStarted(false);setQuizDraft({});setPracticeId("");};
  /** Create a sample workspace visitors can explore without running a research request. */
@@ -402,9 +500,21 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:'Unable to read the selected file.');}
   finally{if(!signal.aborted)setResumeLoading(false);}
  };
+ /** Check all required personalization inputs before creating either kind of plan. */
+ const validatePlanInputs=(profile:Profile)=>{
+  const links=validateCompanyLinks(profile);
+  if(!links.ok){setError(links.message);return false;}
+  if(!resumeFileName){
+   setError("Upload your résumé before creating a plan.");
+   setupResumeButton.current?.focus();
+   return false;
+  }
+  return true;
+ };
  /** Build and open a local study plan from the candidate’s company and job title. */
  const createSelfGuided=(profile:Profile)=>{
   if(profile.company.trim().length<2||profile.role.trim().length<2){setError("Enter the company name and job title to continue.");return;}
+  if(!validatePlanInputs(profile))return;
   const workspace=makeSelfGuidedWorkspace(profile);
   setWorkspaces(previous=>[workspace,...previous]);setActiveId(workspace.id);go("overview");
   notice("Your self-guided interview plan is ready.");
@@ -412,6 +522,7 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  /** Request researched interview material and start a new workspace when generation succeeds. */
  const runGenerate=async()=>{
   if(!form.company.trim()||!form.role.trim()){setError("Enter the company name and job role to begin.");return;}
+  if(!validatePlanInputs(form))return;
   setPending(true);setError("");
   try{
    const response=await fetch("/api/generate",{method:"POST",headers:await authHeaders(),body:JSON.stringify({profile:form}),signal});
@@ -529,22 +640,22 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
  if(cacheOwner!==ownerKey)return <StudioLoading landingDetails={landingDetails}/>;
  if((!workspaces.length||forceOnboarding)&&!onboardingDone&&view==="create")return <>
    <OnboardingExperience accountKey={ownerKey} signal={signal} signedIn={!!session} accountMenu={accountMenu} authReady={googleSignInAvailable} landingDetails={landingDetails}
+    dark={dark} onToggleTheme={toggleTheme}
+    onDashboard={workspaces.length?goDashboard:undefined}
     onSignIn={showAccountDialog}
     onExploreDemo={loadDemo}
     onPrepare={(p,mode)=>{
-     // Carry the reviewed profile into local plan creation or the prefilled research form.
      setForm(p);
      setResearchFirst(mode==="research");
      completeOnboarding();
-     if(mode==="free")createSelfGuided(p);
-     else go("create");
+     go("create");
     }}
     onLater={()=>{completeOnboarding();go("create");}}
    />
    {authModal}
    {toastMessage}
   </>;
- return <div className="shell">
+ return <div className="shell" data-theme={dark?"dark":"light"}>
   {mobileMenu&&<div className="mobile-backdrop" onClick={()=>setMobileMenu(false)} />}
   <aside id="workspace-sidebar" className={`sidebar ${mobileMenu?"sidebar-open":""}`}>
    <div className="sidebar-top"><Brand/><button className="icon-btn mobile-close" aria-label="Close menu" onClick={()=>setMobileMenu(false)}><X size={19}/></button></div>
@@ -567,14 +678,31 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
   <div className="main-frame">
    <header className="topbar">
     <div className="topbar-left"><button className="icon-btn mobile-hamburger" aria-label="Open navigation" aria-expanded={mobileMenu} aria-controls="workspace-sidebar" onClick={()=>setMobileMenu(true)}><Menu size={21}/></button><span className="breadcrumbs"><strong>{TITLE[view]}</strong></span></div>
-    <div className="topbar-right">{accountMenu||(supabase?<button type="button" className="profile-control" onClick={showAccountDialog}><LogIn size={17} aria-hidden="true"/> Sign in</button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>)}</div>
+    <div className="topbar-right">
+     {(workspaces.length>0||browserPlan)&&<button type="button" className="topbar-dashboard" aria-current={view==="overview"?"page":undefined} onClick={goDashboard}><LayoutDashboard size={16} aria-hidden="true"/> My Dashboard</button>}
+     <button type="button" className="icon-btn theme-toggle" aria-label={themeAction} title={themeAction} aria-pressed={dark} onClick={toggleTheme}>
+      {dark?<Sun size={18} aria-hidden="true"/>:<Moon size={18} aria-hidden="true"/>}
+     </button>
+     {accountMenu||(supabase?<button type="button" className="profile-control" onClick={showAccountDialog}><LogIn size={17} aria-hidden="true"/> Sign in</button>:<button className="icon-btn" aria-label="Settings" onClick={()=>go("settings")}><Settings2 size={19}/></button>)}
+    </div>
    </header>
    <main className="main-content">
     {error&&<div role="alert" className="error-banner"><CircleHelp size={18}/><span>{error}</span><button aria-label="Dismiss" onClick={()=>setError("")}><X size={16}/></button></div>}
+    {view==="overview"&&!active&&browserPlan&&<>
+     <header className="pc-workspace-heading">
+      <h1>Plan found in this browser</h1>
+      <p>This plan is not part of your signed-in account yet. Import it to continue from My Dashboard.</p>
+     </header>
+     <section className="panel pc-browser-plan-recovery">
+      <h2>{browserPlan.profile.company} · {browserPlan.profile.role}</h2>
+      <p>Your local plan and practice history will be added to this account.</p>
+      <button type="button" className="primary-btn" onClick={importBrowserPlan}>Import plan to My Dashboard <ArrowRight size={16}/></button>
+     </section>
+    </>}
     {view==="create"&&<>
      <header className="pc-plan-heading">
       <h1>Build a plan for your next interview.</h1>
-      <p>Enter the company and job title. Add the job posting or your experience for more relevant practice.</p>
+      <p>Company website, job posting, and résumé are required for a personalized plan.</p>
      </header>
      <div className="create-grid pc-plan-grid">
       <section className="panel form-panel" aria-label="Interview details">
@@ -591,17 +719,20 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
          <label>Company name<input required minLength={2} value={form.company} onChange={e=>setForm(f=>({...f,company:e.target.value}))} placeholder="e.g. Microsoft" maxLength={120}/></label>
          <label>Job title<input required minLength={2} value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value,roleFamily:inferRoleFamily(e.target.value)}))} placeholder="e.g. Software Engineer" maxLength={120}/></label>
         </div>
-        <details className="pc-plan-details" onInvalidCapture={event=>{event.currentTarget.open=true;}}>
-         <summary>Add job details or experience <small>Optional</small><ChevronDown size={17} aria-hidden="true"/></summary>
+        <div className="two-fields">
+         <label>Job posting link (required)<input name="jobUrl" type="url" required value={form.jobUrl} onChange={e=>setForm(f=>({...f,jobUrl:e.target.value}))} placeholder="https://company.com/careers/..."/></label>
+         <label>Company website (required)<input name="companyUrl" type="url" required value={form.companyUrl} onChange={e=>setForm(f=>({...f,companyUrl:e.target.value}))} placeholder="https://company.com"/></label>
+        </div>
+        <section className="pc-resume-upload" aria-label="Required résumé upload">
+         <div><strong><FileText size={16}/> Import résumé highlights (required)</strong><p id="setup-resume-help">Upload a PDF, DOCX, TXT, or Markdown file up to 3 MB. Its text is used to personalize your plan; the original file is not saved.</p>{resumeFileName&&<small>Imported {resumeFileName}</small>}</div>
+         <input ref={setupResumeInput} type="file" accept=".pdf,.docx,.txt,.md" hidden disabled={resumeLoading} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadResume(file);e.currentTarget.value="";}}/>
+         <button ref={setupResumeButton} className="secondary-btn" type="button" aria-describedby="setup-resume-help" disabled={resumeLoading} onClick={()=>setupResumeInput.current?.click()}>{resumeLoading?<LoaderCircle size={15} className="spin"/>:<UploadCloud size={15}/>} {resumeLoading?"Reading résumé…":resumeFileName?"Replace résumé":"Upload résumé"}</button>
+        </section>
+        <details className="pc-plan-details">
+         <summary>Add more job details <small>Optional</small><ChevronDown size={17} aria-hidden="true"/></summary>
          <div className="pc-plan-optional">
-        <div className="two-fields"><label>Job posting link<input type="url" value={form.jobUrl} onChange={e=>setForm(f=>({...f,jobUrl:e.target.value}))} placeholder="https://company.com/careers/..."/></label><label>Company website<input type="url" value={form.companyUrl} onChange={e=>setForm(f=>({...f,companyUrl:e.target.value}))} placeholder="https://company.com"/></label></div>
         <label>Job description<textarea rows={3} maxLength={9000} value={form.jobDescription} onChange={e=>setForm(f=>({...f,jobDescription:e.target.value}))} placeholder="Paste the job description"/></label>
         <label>Your experience<textarea rows={3} maxLength={4500} value={form.background} onChange={e=>setForm(f=>({...f,background:e.target.value}))} placeholder="Paste relevant projects, skills, or résumé highlights"/></label>
-        <div className="pc-resume-upload">
-         <div><strong><FileText size={16}/> Import résumé highlights</strong><p>PDF, DOCX, TXT, or Markdown up to 3 MB. Review and edit the extracted text above.</p>{resumeFileName&&<small>Imported {resumeFileName}</small>}</div>
-         <input ref={setupResumeInput} type="file" accept=".pdf,.docx,.txt,.md" hidden disabled={resumeLoading} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void uploadResume(file);e.currentTarget.value="";}}/>
-         <button className="secondary-btn" type="button" disabled={resumeLoading} onClick={()=>setupResumeInput.current?.click()}>{resumeLoading?<LoaderCircle size={15} className="spin"/>:<UploadCloud size={15}/>} {resumeLoading?"Reading résumé…":"Import résumé"}</button>
-        </div>
         <div className="two-fields"><label>Career field<select value={form.roleFamily||inferRoleFamily(form.role)} onChange={e=>setForm(f=>({...f,roleFamily:e.target.value as Profile["roleFamily"]}))}>{ROLE_FAMILIES.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select></label><label>Question format<select value={form.questionStyle||"mixed"} onChange={e=>setForm(f=>({...f,questionStyle:e.target.value as Profile["questionStyle"]}))}><option value="mixed">Mix quick Q&A and scenarios</option><option value="short">Short-answer Q&A</option><option value="scenario">Deeper scenario questions</option></select></label></div>
         <div className="two-fields"><label>Experience level<select value={form.level} onChange={e=>setForm(f=>({...f,level:e.target.value as Profile["level"]}))}>{["Intern","Junior","Mid-level","Senior","Staff / Lead"].map(t=><option key={t}>{t}</option>)}</select></label><label>Interview date<input type="date" value={form.interviewDate} onChange={e=>setForm(f=>({...f,interviewDate:e.target.value}))}/></label></div>
         <label>Relevant tools and skills<div className="stack-box"><div className="selected-stacks">{form.stack.map(s=><span className="stack-chip" key={s}>{s}<button type="button" aria-label={`Remove ${s}`} onClick={()=>setForm(f=>({...f,stack:f.stack.filter(x=>x!==s)}))}><X size={12}/></button></span>)}<input aria-label="Add technology" value={stackInput} onChange={e=>setStackInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"||e.key===","){e.preventDefault();addStack(stackInput);}}} onBlur={()=>addStack(stackInput)} placeholder="e.g. ArcGIS Pro or Terraform"/></div></div></label>
@@ -698,7 +829,8 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
       {active.feedbacks[currentPractice.id]&&<section className="panel feedback-panel"><div className="feedback-title"><div><div className="section-kicker">COACHING REPORT</div><h3>Actionable feedback</h3></div><span className="feedback-score">{active.feedbacks[currentPractice.id].score}<small>/100</small></span></div><p className="feedback-verdict">{active.feedbacks[currentPractice.id].verdict}</p><div className="feedback-columns"><div><h4><CheckCircle2 size={16}/> What went well</h4><ul>{active.feedbacks[currentPractice.id].strengths.map((s,i)=><li key={i}>{s}</li>)}</ul></div><div><h4 className="needs-work"><Target size={16}/> What to strengthen</h4><ul>{active.feedbacks[currentPractice.id].improvements.map((s,i)=><li key={i}>{s}</li>)}</ul></div></div><div className="improved-answer"><strong>STRONGER SAMPLE RESPONSE</strong><p>{active.feedbacks[currentPractice.id].betterAnswer}</p></div><div className="next-challenge"><strong>Follow-up to practice:</strong> {active.feedbacks[currentPractice.id].nextChallenge}</div><small className="small-muted">AI feedback is an estimate based on a rubric; it is not real code execution or an employer assessment.</small></section>}
       </>:<EmptyStatus icon={BookOpen} title="No practice questions" description="Generate a workspace first."/>}</div></div>}
 
-     {view==="lab"&&<CodingStudio active={active} onChange={patchCurrent} authHeaders={authHeaders}/>}
+     {view==="role"&&<RoleQuestions active={active} onChange={patchCurrent} authHeaders={authHeaders}/>}
+     {view==="behavioral"&&<BehavioralPractice workspace={active} onChange={patchCurrent} onResearch={()=>go("research")}/>}
      {view==="voice"&&<VoiceInterview key={active.id} active={active} onChange={patchCurrent} authHeaders={authHeaders}
       resumeContext={selectedResume?.text}
       resumeUpload={<section className="pc-resume-upload" aria-label="Résumé for mock interviews">
@@ -735,11 +867,11 @@ function AccountStudio({account,landingDetails}:{account:StudioAccount;landingDe
       {!quizStarted&&active.quizAttempt&&<><div className="result-hero"><div><div className="section-kicker">YOUR LATEST RESULT</div><h2>{active.quizAttempt.score}% <span>correct</span></h2><p>{active.data.quiz.filter(q=>q.correctIndex===active.quizAttempt?.answers[q.id]).length} of {active.data.quiz.length} correct · Completed {fmtDate(active.quizAttempt.finishedAt)}</p><button className="secondary-btn" onClick={()=>{patchCurrent(w=>({...w,quizAttempt:undefined}));setQuizDraft({});}}>Retake assessment <RotateCcw size={16}/></button></div><span className="result-icon"><BadgeCheck size={48}/></span></div><h3 className="answer-key-title">Complete answer key & explanations</h3><div className="answer-key">{active.data.quiz.map((q,i)=>{const chosen=active.quizAttempt?.answers[q.id];const correct=chosen===q.correctIndex;return <article key={q.id} className="answer-key-row"><span className={`answer-status ${correct?"correct":"incorrect"}`}>{correct?<Check size={16}/>:<X size={16}/>}</span><div><strong>{i+1}. {q.question}</strong><p>Your answer: {chosen===undefined?"Not answered":`${"ABCD"[chosen]}. ${q.options[chosen]}`}</p><p className="correct-answer">Correct: {"ABCD"[q.correctIndex]}. {q.options[q.correctIndex]}</p><small>{q.explanation}</small></div></article>;})}</div></>}
       </section><aside className="mock-side"><section className="panel"><div className="section-kicker">ASSESSMENT GUIDE</div><h3>What to expect</h3><div className="mock-guide"><div><Timer size={19}/><span><strong>Self-paced timer</strong><small>Track your elapsed time</small></span></div><div><ShieldCheck size={19}/><span><strong>Answers hidden</strong><small>Explanations appear after submission</small></span></div><div><Target size={19}/><span><strong>Practical scenarios</strong><small>Apply concepts, not definitions alone</small></span></div></div></section><section className="panel hint-card"><Lightbulb size={19}/><h3>Interview tip</h3><p>Explain your assumptions out loud. Interviewers often care about your reasoning and trade-offs as much as the final answer.</p></section></aside></div>}
 
-     {view==="builder"&&<PrepPlanBuilder active={active} onChange={fn=>patchCurrent(fn)} authHeaders={authHeaders} onPractice={id=>{setPracticeId(id);go("practice");}} onCoding={()=>go("lab")}/>}
+     {view==="builder"&&<PrepPlanBuilder active={active} onChange={fn=>patchCurrent(fn)} authHeaders={authHeaders} onPractice={id=>{setPracticeId(id);go("practice");}} onCoding={()=>go("role")}/>}
 
      {view==="interviewer"&&<><div className="panel interviewer-intro"><div className="eyebrow-on-white"><MessageSquareText size={17}/> THE OTHER HALF OF THE INTERVIEW</div><h2>Ask questions that create a real conversation.</h2><p>Thoughtful questions show curiosity, signal seniority, and help you decide whether the team is right for you.</p><button className="secondary-btn" onClick={()=>copy(active.data.askInterviewer.map((q,i)=>`${i+1}. ${q.question}`).join("\n"))}><Copy size={16}/> Copy all questions</button></div><div className="interviewer-grid">{active.data.askInterviewer.map((q,i)=><section key={q.id} className="panel interviewer-card"><div className="card-number"><span>{String(i+1).padStart(2,"0")}</span><Pill tone="violet">{q.theme}</Pill></div><h3>{q.question}</h3><div className="why-row"><Lightbulb size={16}/><span><strong>Why ask:</strong> {q.why}</span></div><div className="followup-row"><strong>Follow-up</strong><p>{q.followUp}</p></div><button className="text-action" onClick={()=>copy(q.question)}><Copy size={14}/> Copy question</button></section>)}</div></>}
 
-     {view==="plan"&&<RoadmapStudio active={active} onChange={patchCurrent} authHeaders={authHeaders} onPractice={id=>{if(id)setPracticeId(id);go('practice');}} onCoding={()=>go('lab')}/>}
+     {view==="plan"&&<RoadmapStudio active={active} onChange={patchCurrent} authHeaders={authHeaders} onPractice={id=>{if(id)setPracticeId(id);go('practice');}} onCoding={()=>go('role')}/>}
     </>}
 
     {view==="settings"&&<div className="settings-grid"><div><div className="section-kicker">YOUR ACCOUNT & DATA</div><h1 className="settings-title">Settings & preferences</h1><p className="settings-desc">Manage how research runs and keep your prep work safe.</p><section className="panel settings-card"><h3>AI connection</h3><p>Research and feedback are processed securely on Vercel server functions. API keys are never sent to visitors.</p><div className="settings-row"><span><Globe2 size={18}/> AI research provider</span><Pill tone={api?.configured?"green":"amber"}>{api?.configured?"Connected":"Not configured"}</Pill></div><div className="settings-row"><span><ShieldCheck size={18}/> Distributed rate limiting</span><Pill tone={api?.rateLimitConfigured?"green":"amber"}>{api?.rateLimitConfigured?"Enabled":"Not configured"}</Pill></div>{api?.accessCodeRequired&&<div className="code-setting"><label>Site access code <span className="small-muted">(stored for this browser session only)</span></label><div className="access-row"><input type={showAccess?"text":"password"} value={accessCode} onChange={e=>setAccessCode(e.target.value)} placeholder="Enter access code"/><button className="icon-btn" title="Toggle visibility" onClick={()=>setShowAccess(!showAccess)}>{showAccess?<EyeOff size={17}/>:<Eye size={17}/>}</button><button className="primary-btn" onClick={()=>{sessionStorage.setItem("roleready:access-code",accessCode);notice("Access code saved for this session.");}}>Save</button></div></div>}{!api?.publicEnabled&&<div className="info-strip">AI access is unavailable until sign-in or a site access code and shared request limits are configured.</div>}</section>

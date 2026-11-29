@@ -11,7 +11,7 @@ const preview = read('public/design-preview.html');
 
 const welcomeNav = onboarding.match(/<nav\b[^>]*aria-label="Welcome navigation"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
 assert(welcomeNav?.includes('className="rr-theme-toggle"'), 'The welcome navbar includes the theme toggle.');
-for (const label of ['Try a free question', 'How it works', 'Sample scenario', 'atomic database operation', 'Add job details', 'Choose practice types', 'Start my plan']) {
+for (const label of ['Try a free question', 'How it works', 'Sample scenario', 'atomic database operation', 'Add job details', 'Choose practice types', 'Continue to my plan', 'Upload your résumé on the next step']) {
   assert(onboarding.includes(label), `Missing ${label}`);
 }
 assert(practice.includes('id="free-practice"') && practice.includes('See the answer checklist'));

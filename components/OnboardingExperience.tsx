@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronDown, Clock3, Code2, FileText, ListChecks, MessageCircleQuestion, Mic, Moon, Sun, X } from "lucide-react";
+import { COMPANY_LINK_LIMITS, validateCompanyLinks } from "@/lib/company-links";
 import type { PrepPreferences, Profile } from "@/lib/types";
 import { initialProfile, STACK_SUGGESTIONS } from "@/lib/types";
 import { ROLE_FAMILIES, inferRoleFamily, isRoleFamily, roleFamilyDetails } from "@/lib/role-families";
@@ -10,21 +11,22 @@ import HeroWorkflowPreview from "./HeroWorkflowPreview";
 import RolePractice from "./RolePractice";
 
 type Stage = "welcome" | "tour" | "exercise" | "survey" | "review";
-type Theme = "light" | "dark";
 type Props = {
   accountKey: string;
   signal: AbortSignal;
+  dark: boolean;
+  onToggleTheme: () => void;
   signedIn: boolean;
   accountMenu?: ReactNode;
   authReady: boolean;
   onSignIn: () => void;
+  onDashboard?: () => void;
   onExploreDemo: () => void;
   onPrepare: (profile: Profile, mode: "free" | "research") => void;
   onLater: () => void;
   landingDetails?: ReactNode;
 };
 
-const THEME_KEY = "prep-studio:theme";
 const DEFAULT_PREFS: PrepPreferences = { technical: true, behavioral: true, spokenMock: true, panelQuestions: true };
 const STAGES: Stage[] = ["welcome", "tour", "exercise", "survey", "review"];
 const STEPS = [
@@ -49,23 +51,10 @@ const TRACKS: { id: keyof PrepPreferences; name: string; icon: typeof Code2 }[] 
   { id: "panelQuestions", name: "Questions for the interviewer", icon: MessageCircleQuestion },
 ];
 
-/** Read a valid theme override, leaving system appearance in charge when no override is stored. */
-function savedTheme(): Theme | null {
-  try {
-    const value = localStorage.getItem(THEME_KEY);
-    if (value === "light" || value === "dark") return value;
-  } catch {
-    // The theme can still follow the browser preference.
-  }
-  return null;
-}
-
 /** Guide visitors through the product example and role setup while keeping the draft scoped to the active account. */
-export default function OnboardingExperience({ accountKey, signal, signedIn, accountMenu, authReady, onSignIn, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
+export default function OnboardingExperience({ accountKey, signal, dark, onToggleTheme, signedIn, accountMenu, authReady, onSignIn, onDashboard, onExploreDemo, onPrepare, onLater, landingDetails }: Props) {
   const [stage, setStage] = useState<Stage>("welcome");
   const [history, setHistory] = useState<Stage[]>([]);
-  const [preference, setPreference] = useState<Theme | null>(null);
-  const [systemDark, setSystemDark] = useState(false);
   const [tour, setTour] = useState(0);
   const [answer, setAnswer] = useState<number | null>(null);
   const [profile, setProfile] = useState<Profile>({ ...initialProfile, roleFamily: undefined, preferences: { ...DEFAULT_PREFS } });
@@ -75,47 +64,30 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
   const [invited, setInvited] = useState(false);
   const destination = useRef<string | null>(null);
   const main = useRef<HTMLElement>(null);
-  const dark = preference === null ? systemDark : preference === "dark";
   const themeAction = dark ? "Switch to light mode" : "Switch to dark mode";
   const enabledTracks = TRACKS.filter(track => profile.preferences?.[track.id] ?? true);
-
-  // Resolve the theme before painting and keep it in sync with system preferences and other tabs.
-  useLayoutEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    /** Refresh the system preference used when the visitor has no saved theme override. */
-    const syncSystem = () => setSystemDark(media.matches);
-    /** Read the override again when another tab changes it or clears storage. */
-    const syncPreference = (event: StorageEvent) => {
-      if (event.key === THEME_KEY || event.key === null) setPreference(savedTheme());
-    };
-    setPreference(savedTheme());
-    syncSystem();
-    media.addEventListener("change", syncSystem);
-    window.addEventListener("storage", syncPreference);
-    return () => {
-      media.removeEventListener("change", syncSystem);
-      window.removeEventListener("storage", syncPreference);
-    };
-  }, []);
+  const reviewLinks = stage === "review" ? validateCompanyLinks(profile) : null;
 
   // Restore the account's draft, including saved sessions that used the old review stage name.
   useEffect(() => {
     try {
       const stored = localStorage.getItem("roleready:onboarding-stage:" + accountKey);
-      if (stored === "unlock") setStage("review");
-      else if (stored && STAGES.includes(stored as Stage)) setStage(stored as Stage);
+      const savedStage = stored === "unlock" ? "review" : stored;
       const saved = localStorage.getItem("roleready:onboarding-profile:" + accountKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.company === "string") {
-          setProfile({
-            ...initialProfile,
-            ...parsed,
-            roleFamily: isRoleFamily(parsed.roleFamily) ? parsed.roleFamily : undefined,
-            preferences: { ...DEFAULT_PREFS, ...parsed.preferences }
-          });
-        }
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed.company === "string") {
+        setProfile({
+          ...initialProfile,
+          ...parsed,
+          companyUrl: typeof parsed.companyUrl === "string" ? parsed.companyUrl : "",
+          jobUrl: typeof parsed.jobUrl === "string" ? parsed.jobUrl : "",
+          roleFamily: isRoleFamily(parsed.roleFamily) ? parsed.roleFamily : undefined,
+          preferences: { ...DEFAULT_PREFS, ...parsed.preferences }
+        });
       }
+      // An older draft can resume editing when its links are still missing.
+      if (savedStage === "review") setStage(validateCompanyLinks(parsed).ok ? "review" : "survey");
+      else if (savedStage && STAGES.includes(savedStage as Stage)) setStage(savedStage as Stage);
     } catch {
       // Setup can continue when browser storage is unavailable.
     }
@@ -176,13 +148,6 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
     step("welcome", id);
   }
 
-  /** Switch to an explicit light or dark choice and save it for future visits when possible. */
-  function toggleTheme() {
-    const next = dark ? "light" : "dark";
-    setPreference(next);
-    try { localStorage.setItem(THEME_KEY, next); } catch { /* Keep the current selection for this visit. */ }
-  }
-
   /** Normalize a skill entry and append it once while keeping the list at 18 items or fewer. */
   function addTech(raw: string) {
     const value = raw.trim().replace(/,$/, "");
@@ -207,12 +172,28 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
       setValidation("Enter a company and job title with at least two characters each.");
       return;
     }
+    const links = validateCompanyLinks(profile);
+    if (!links.ok) {
+      setValidation(links.message);
+      event.currentTarget.querySelector<HTMLInputElement>(`input[name="${links.field}"]`)?.focus();
+      return;
+    }
     if (!enabledTracks.length) {
       setValidation("Choose at least one practice type.");
       return;
     }
-    setProfile(previous => ({ ...previous, company, role }));
+    setProfile(previous => ({ ...previous, company, role, companyUrl: links.companyUrl, jobUrl: links.jobUrl }));
     step("review");
+  }
+
+  /** Carry the reviewed profile to plan creation, returning to the form if either link needs attention. */
+  function prepare(mode: "free" | "research") {
+    if (!reviewLinks?.ok) {
+      goBack();
+      if (reviewLinks) setValidation(reviewLinks.message);
+      return;
+    }
+    onPrepare({ ...profile, companyUrl: reviewLinks.companyUrl, jobUrl: reviewLinks.jobUrl }, mode);
   }
 
   const setup = stage === "survey" || stage === "review";
@@ -226,12 +207,13 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
         if (stage === "welcome") window.scrollTo(0, 0);
         else step("welcome");
       }} aria-label="Prep Studio home"><span className="rr-logo-mark">p<span>.</span></span><span>prep</span><small>studio</small></button>
-      <nav className="rr-head-actions" aria-label="Welcome navigation">
+      <nav className="rr-head-actions" aria-label="Welcome navigation" data-has-dashboard={onDashboard ? "true" : undefined}>
         <a href="#how-it-works" onClick={event => openLandingSection(event, "how-it-works")}>How it works</a>
         <a href="#free-practice" onClick={event => openLandingSection(event, "free-practice")}>Free practice</a>
-        <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={toggleTheme}>
+        <button type="button" className="rr-theme-toggle" aria-label={themeAction} title={themeAction} onClick={onToggleTheme}>
           {dark ? <Sun size={18} aria-hidden="true"/> : <Moon size={18} aria-hidden="true"/>}
         </button>
+        {onDashboard && <button type="button" onClick={onDashboard}>My Dashboard</button>}
         {signedIn ? accountMenu : authReady && <button type="button" className="rr-signin" onClick={onSignIn}>Sign in <ArrowRight size={14} aria-hidden="true"/></button>}
       </nav>
     </header>
@@ -325,7 +307,7 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
       </section>}
 
       {stage === "survey" && <section className="rr-survey journey-setup">
-        <div className="rr-page-title"><h1>What’s the interview for?</h1><p>Enter the company and job title. Add details if you have them.</p></div>
+        <div className="rr-page-title"><h1>What’s the interview for?</h1><p>Add the company, job title, and both links.</p></div>
         <form className="rr-form-sheet" onSubmit={finalize}>
           <div className="rr-fields">
             <label>Company name<input value={profile.company} required minLength={2} maxLength={120} placeholder="e.g. Dynamics Inc." onChange={event => {
@@ -334,6 +316,14 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
             }}/></label>
             <label>Job title<input value={profile.role} required minLength={2} maxLength={120} placeholder="e.g. Software Engineer" onChange={event => {
               setProfile(previous => ({ ...previous, role: event.target.value }));
+              setValidation("");
+            }}/></label>
+            <label>Company website<input name="companyUrl" type="url" value={profile.companyUrl} required maxLength={COMPANY_LINK_LIMITS.companyUrl} placeholder="https://company.com" onChange={event => {
+              setProfile(previous => ({ ...previous, companyUrl: event.target.value }));
+              setValidation("");
+            }}/></label>
+            <label>Job posting link<input name="jobUrl" type="url" value={profile.jobUrl} required maxLength={COMPANY_LINK_LIMITS.jobUrl} placeholder="https://company.com/jobs/role" onChange={event => {
+              setProfile(previous => ({ ...previous, jobUrl: event.target.value }));
               setValidation("");
             }}/></label>
           </div>
@@ -354,11 +344,6 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
                   <option value="mixed">A mix of both</option><option value="short">Short answers</option><option value="scenario">Real-world scenarios</option>
                 </select></label>
               </div>
-              <label>Job posting link<input type="url" value={profile.jobUrl} maxLength={400} placeholder="https://company.com/careers" onInvalid={event => {
-                // Open the optional section so the browser can focus and explain the invalid URL.
-                const details = event.currentTarget.closest("details");
-                if (details) details.open = true;
-              }} onChange={event => setProfile(previous => ({ ...previous, jobUrl: event.target.value }))}/></label>
               <label>Job description<textarea rows={3} maxLength={9000} value={profile.jobDescription} onChange={event => setProfile(previous => ({ ...previous, jobDescription: event.target.value }))}/></label>
               <label>Your experience<textarea rows={3} maxLength={4500} value={profile.background} placeholder="Add a project or paste résumé highlights." onChange={event => setProfile(previous => ({ ...previous, background: event.target.value }))}/></label>
               <label htmlFor="journey-skill">Tools and skills</label>
@@ -398,17 +383,21 @@ export default function OnboardingExperience({ accountKey, signal, signedIn, acc
           <dl className="rr-plan-summary">
             <div><dt>Company</dt><dd>{profile.company || "Your company"}</dd></div>
             <div><dt>Job title</dt><dd>{profile.role || "Your role"}</dd></div>
+            {reviewLinks?.ok && <>
+              <div><dt>Company website</dt><dd><a href={reviewLinks.companyUrl} target="_blank" rel="noreferrer">{new URL(reviewLinks.companyUrl).hostname}</a></dd></div>
+              <div><dt>Job posting</dt><dd><a href={reviewLinks.jobUrl} target="_blank" rel="noreferrer">{new URL(reviewLinks.jobUrl).hostname}</a></dd></div>
+            </>}
             <div><dt>Practice types</dt><dd>{enabledTracks.map(track => track.name).join(", ")}</dd></div>
           </dl>
           <button type="button" className="rr-quiet-link" onClick={goBack}><ArrowLeft size={14} aria-hidden="true"/> Edit details</button>
         </div>
         <div className="rr-unlock-card">
           <ListChecks size={24} aria-hidden="true"/>
-          <h2>Start with a free plan</h2>
-          <p>Get a study roadmap and sample questions for your role.</p>
-          <button type="button" className="rr-btn rr-btn-primary rr-wide" onClick={() => onPrepare(profile, "free")}>Start my plan <ArrowRight size={17} aria-hidden="true"/></button>
+          <h2>Personalize your plan</h2>
+          <p>Upload your résumé on the next step so your roadmap and practice fit your experience.</p>
+          <button type="button" className="rr-btn rr-btn-primary rr-wide" onClick={() => prepare("free")}>Continue to my plan <ArrowRight size={17} aria-hidden="true"/></button>
           <div className="journey-research-option">
-            <button type="button" className="rr-btn rr-btn-outline rr-wide" onClick={() => onPrepare(profile, "research")}>Use company research <ArrowRight size={16} aria-hidden="true"/></button>
+            <button type="button" className="rr-btn rr-btn-outline rr-wide" onClick={() => prepare("research")}>Continue with company research <ArrowRight size={16} aria-hidden="true"/></button>
             <p>{signedIn ? "Build a plan using cited public sources." : "Sign in to build a plan using cited public sources."}</p>
           </div>
           <button type="button" className="rr-free-link" onClick={onExploreDemo}>Explore a sample workspace</button>

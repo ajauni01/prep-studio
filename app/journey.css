@@ -266,6 +266,11 @@
   overflow-wrap: anywhere;
 }
 
+.journey-review .rr-plan-summary a {
+  color: var(--journey-green);
+  text-underline-offset: 3px;
+}
+
 .journey-research-option {
   margin-top: 15px;
   padding-top: 15px;
@@ -372,6 +377,12 @@
   .journey-how-steps,
   .journey-detail .journey-detail-list {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .rr-head-actions[data-has-dashboard] a[href="#free-practice"] {
+    display: none;
   }
 }
 

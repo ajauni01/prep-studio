@@ -8,7 +8,8 @@ for(const [title,expected] of [['GIS Technician','gis'],['GIS Software Developer
 assert.equal(ROLE_FAMILIES.length,8);assert(isRoleFamily('gis'));assert(!isRoleFamily('fake'));
 assert(roleGuidance('gis','GIS Technician').includes('Do NOT force algorithms'));
 for(const [file,tokens] of Object.entries({
- 'components/RoleQAPractice.tsx':['NON-CODING INTERVIEW PRACTICE','Short Q&A','Workplace scenario','/api/questions/expand','sourceUrl','role-aligned practice'],
+ 'components/RoleQuestions.tsx':['Technical practice','Short answers','RoleQAPractice','initialEnvironment="javascript"','showShortAnswers={false}'],
+ 'components/RoleQAPractice.tsx':['Try answering first','Show hint','Reveal answer','Example answer','Why it matters','Mark practiced','Short Q&A','Workplace scenario','/api/questions/expand','sourceUrl','Role-aligned practice'],
  'components/CodingStudio.tsx':["['qa','Short Q&A','?']",'RoleQAPractice'],
  'components/PrepPlanBuilder.tsx':['Answer format','Short Q&A (2-5 sentences)','format,roleFamily:active.profile.roleFamily'],
  'components/OnboardingExperience.tsx':['Career field','Question style','ROLE_FAMILIES'],

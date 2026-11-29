@@ -9,7 +9,8 @@ function load(rel,imports={}){
 }
 // Use the production parsers and error types with an offline provider fixture.
 const aiErrors=load('lib/ai-errors.ts');
-const agent=load('lib/company-research-agent.ts',{'./ai-errors':aiErrors,'./server':{extractText:r=>r.output_text||r.output.filter(x=>x.type==='message').flatMap(x=>x.content||[]).map(x=>x.text||'').join('\n'),openAI:async()=>{throw Error('No live calls in tests');}}});
+const companyLinks=load('lib/company-links.ts');
+const agent=load('lib/company-research-agent.ts',{'./ai-errors':aiErrors,'./company-links':companyLinks,'./server':{extractText:r=>r.output_text||r.output.filter(x=>x.type==='message').flatMap(x=>x.content||[]).map(x=>x.text||'').join('\n'),openAI:async()=>{throw Error('No live calls in tests');}}});
 const groq=load('lib/groq.ts',{'./ai-errors':aiErrors});
 const tavily=load('lib/tavily-research.ts',{'./ai-errors':aiErrors,'./company-research-agent':agent,'./groq':groq});
 const provider=load('lib/research-provider.ts',{'./company-research-agent':agent,'./tavily-research':tavily});
@@ -17,6 +18,11 @@ for(const url of ['http://company.com/careers','javascript:alert(1)','https://12
  assert.equal(agent.safePublicUrl(url),null,`unsafe source accepted: ${url}`);
 }
 assert.equal(agent.safePublicUrl('https://www.example.org/path?q=1#footer'),'https://www.example.org/path?q=1');
+const employerLinks={companyUrl:'https://company-alpha.example.org',jobUrl:'https://jobs.example.org/listings?id=12#details'};
+assert.deepEqual(companyLinks.validateCompanyLinks({...employerLinks,jobUrl:' '+employerLinks.jobUrl+' '}),{ok:true,...employerLinks});
+for(const invalid of ['', 'company-alpha.example.org','http://company-alpha.example.org','https://localhost/admin','https://jobs.example.org/space here','https://jobs.example.org/'+ 'a'.repeat(400)]){
+ assert.equal(companyLinks.validateCompanyLinks({...employerLinks,jobUrl:invalid}).field,'jobUrl');
+}
 const narrative="Company Alpha builds warehouse software. [1]\n\nAn applicant reported an interview question: 'How would you design a queue?' [2]";
 // Attach the exact narrative offsets of a citation marker to the simulated provider response.
 const cited=(url,title,token)=>({type:'url_citation',url,title,start_index:narrative.indexOf(token),end_index:narrative.indexOf(token)+token.length});
@@ -129,21 +135,31 @@ async function checkTavilyProvider(){
    './company-research-agent':agent,'./roadmap-specialist':load('lib/roadmap-specialist.ts'),
    './quality-specialist':load('lib/quality-specialist.ts')
   });
+  let quotaChecks=0;
   const route=load('app/api/generate/route.ts',{
    '@/lib/ai-errors':aiErrors,'@/lib/groq':groq,'@/lib/research-provider':provider,
+   '@/lib/company-links':companyLinks,
    '@/lib/agent-orchestrator':manager,'@/lib/role-families':load('lib/role-families.ts'),
    '@/lib/server':{
-    authorize:async()=>({ok:true,identifier:'user:fixture'}),checkLimit:async()=>true,cleanProfile:value=>value,
-    errorMessage:aiErrors.aiErrorMessage,respondError:(error,status)=>Response.json({error},{status}),
+    authorize:async()=>({ok:true,identifier:'user:fixture'}),checkLimit:async()=>{quotaChecks++;return true;},cleanProfile:value=>value,
+    errorMessage:aiErrors.aiErrorMessage,respondError:(error,status=400)=>Response.json({error},{status}),
     openAI:async()=>{throw Error('The opt-in Tavily route must not call OpenAI');}
    }
   });
+  const invalid=await route.POST(new Request('https://prepstudio.example.org/api/generate',{
+   method:'POST',body:JSON.stringify({profile:{...profile,companyUrl:employerLinks.companyUrl}})
+  }));
+  assert.equal(invalid.status,400);
+  assert.match((await invalid.json()).error,/job posting link/);
+  assert.equal(quotaChecks,0);
   const packed=await route.POST(new Request('https://prepstudio.example.org/api/generate',{
-   method:'POST',body:JSON.stringify({profile:{...profile,companyUrl:'https://company-alpha.example.org',preferences:{panelQuestions:false}}})
+   method:'POST',body:JSON.stringify({profile:{...profile,...employerLinks,preferences:{panelQuestions:false}}})
   }));
   assert.equal(packed.status,200);
   assert.equal(packed.headers.get('cache-control'),'private, no-store');
   const result=await packed.json();
+  assert.equal(quotaChecks,1);
+  assert.equal(result.profile.jobUrl,employerLinks.jobUrl);
   assert.equal(assessmentCalls,1);
   assert.equal(result.limitedPack,true);
   assert.equal(result.research.agentTrace.stages.length,5);
