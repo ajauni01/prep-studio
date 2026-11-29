@@ -1,88 +1,95 @@
 "use client";
 
 import {useEffect, useId, useRef, useState} from "react";
-import {AudioLines, BriefcaseBusiness, CalendarDays, CheckCircle2, ClipboardCheck, FileText, Globe2, LayoutPanelTop, Mic, Pause, Play, RotateCcw} from "lucide-react";
+import {BriefcaseBusiness, CalendarDays, CheckCircle2, ClipboardCheck, Code2, FileText, LayoutPanelTop, Mic, Pause, Play, RotateCcw, Target} from "lucide-react";
 import styles from "./HeroWorkflowPreview.module.css";
 
 // Show a self-contained sample session without loading a real workspace or asking for permissions.
 const scenes = [
  {
-  id: "setup",
-  label: "Setup",
-  icon: FileText,
-  title: "Start with your target role",
+  id: "plan",
+  label: "Build a plan",
+  icon: CalendarDays,
+  title: "A focused plan for your interview",
   preview: (
    <>
     <div className={styles.row}>
      <span className={styles.rowIcon}><BriefcaseBusiness size={18} aria-hidden="true"/></span>
-     <span className={styles.rowText}><strong className={styles.rowLabel}>Software Engineer</strong><small className={styles.rowMeta}>Example job posting</small></span>
+     <span className={styles.rowText}><strong className={styles.rowLabel}>Junior Full-Stack Engineer</strong><small className={styles.rowMeta}>Job posting · company website</small></span>
+     <span className={styles.positive}><CheckCircle2 size={16} aria-hidden="true"/> Role set</span>
     </div>
     <div className={styles.row}>
      <span className={styles.rowIcon}><FileText size={18} aria-hidden="true"/></span>
      <span className={styles.rowText}>
-      <strong className={styles.rowLabel}>Resume.pdf</strong>
-      <small className={styles.rowMeta}>Optional résumé highlights</small>
+      <strong className={styles.rowLabel}>Your résumé</strong>
+      <small className={styles.rowMeta}>Experience connected to the role</small>
       <span className={styles.uploadTrack} aria-hidden="true"><span className={styles.uploadFill}/></span>
      </span>
-     <span className={styles.positive}><CheckCircle2 size={16} aria-hidden="true"/> Imported</span>
-    </div>
-   </>
-  ),
- },
- {
-  id: "plan",
-  label: "Research",
-  icon: CalendarDays,
-  title: "Build a focused prep plan",
-  preview: (
-   <>
-    <div className={styles.row}>
-     <span className={styles.rowIcon}><Globe2 size={18} aria-hidden="true"/></span>
-     <span className={styles.rowText}><strong className={styles.rowLabel}>Company research</strong><small className={styles.rowMeta}>Public job posting and engineering blog</small></span>
-     <CheckCircle2 className={styles.positive} size={17} aria-hidden="true"/>
+     <span className={styles.positive}><CheckCircle2 size={16} aria-hidden="true"/> Added</span>
     </div>
     <div className={styles.row}>
      <span className={styles.rowIcon}><CalendarDays size={18} aria-hidden="true"/></span>
-     <span className={styles.rowText}><strong className={styles.rowLabel}>Your 7-day roadmap</strong><small className={styles.rowMeta}>Review rollout strategies and rehearse a project story</small></span>
+     <span className={styles.rowText}><strong className={styles.rowLabel}>Your 7-day roadmap</strong><small className={styles.rowMeta}>Daily focus · questions · progress</small></span>
+     <span className={styles.positive}><CheckCircle2 size={16} aria-hidden="true"/> Ready</span>
     </div>
    </>
   ),
  },
  {
-  id: "mock",
-  label: "Mock interview",
+  id: "focus",
+  label: "Find your focus",
+  icon: Target,
+  title: "Practice the skills this role asks for",
+  preview: (
+   <>
+    <div className={styles.row}>
+     <span className={styles.rowIcon}><Target size={18} aria-hidden="true"/></span>
+     <span className={styles.rowText}><strong className={styles.rowLabel}>Role-relevant keywords</strong><small className={styles.rowMeta}>A clear focus from your job posting</small></span>
+    </div>
+    <div className={styles.skillTags} aria-label="Example role skills">
+     {["REST APIs","SQL","System design","Teamwork"].map(skill=><span className={styles.skillTag} key={skill}>{skill}</span>)}
+    </div>
+    <p className={styles.focusNote}><CheckCircle2 size={15} aria-hidden="true"/> Spend your time on what matters for this interview.</p>
+   </>
+  ),
+ },
+ {
+  id: "practice",
+  label: "Practice",
   icon: Mic,
-  title: "Rehearse out loud",
+  title: "Rehearse questions out loud",
   preview: (
    <>
     <div className={styles.row}>
      <span className={styles.rowIcon}><Mic size={18} aria-hidden="true"/></span>
-     <span className={styles.rowText}><small className={styles.rowMeta}>Behavioral round</small><strong className={styles.rowLabel}>Tell me about a time you made a release more reliable.</strong></span>
+     <span className={styles.rowText}><small className={styles.rowMeta}>Behavioral practice</small><strong className={styles.rowLabel}>How did you make a project more reliable?</strong></span>
     </div>
     <div className={styles.waveform} aria-hidden="true">
      {[9,15,12,20,29,18,34,24,13,26,36,21,30,15,24,31,18,12,21,14,8].map((height,i)=>
       <span key={i} className={styles.waveBar} style={{height,animationDelay:`${i * 42}ms`}}/>
      )}
     </div>
-    <p className={styles.quote}>“I introduced a staged rollout so we could catch failures earlier…”</p>
+    <div className={styles.practiceKinds}><span>Behavioral</span><span>Technical</span><span><Code2 size={13} aria-hidden="true"/> Coding</span></div>
    </>
   ),
  },
  {
-  id: "feedback",
-  label: "Feedback",
+  id: "ready",
+  label: "Get interview-ready",
   icon: ClipboardCheck,
-  title: "Know what to improve",
+  title: "Build confidence with every answer",
   preview: (
    <>
     <div className={styles.row}>
      <span className={styles.rowIcon}><CheckCircle2 size={18} aria-hidden="true"/></span>
-     <span className={styles.rowText}><small className={styles.rowMeta}>What worked</small><strong className={styles.rowLabel}>You explained your rollout clearly.</strong></span>
+     <span className={styles.rowText}><small className={styles.rowMeta}>What worked</small><strong className={styles.rowLabel}>You explained your approach clearly.</strong></span>
     </div>
     <div className={styles.feedback}>
-     <strong className={styles.rowLabel}>Make the impact measurable.</strong>
-     <p>Say how much the change reduced failed deployments.</p>
+     <strong className={styles.rowLabel}>One next step</strong>
+     <p>Make the impact of your work measurable. Then try the next question.</p>
     </div>
+    <div className={styles.progressLabel}><span>Roadmap progress</span><strong>Keep going</strong></div>
+    <span className={styles.progressTrack} aria-hidden="true"><span/></span>
    </>
   ),
  },
@@ -129,7 +136,7 @@ export default function HeroWorkflowPreview(){
  const PlaybackIcon = atEnd ? RotateCcw : autoplay ? Pause : Play;
 
  return (
-  <figure className={styles.frame} ref={frame} aria-label="Example interview preparation workflow" data-playing={playing}>
+  <figure className={styles.frame} ref={frame} aria-label="From a role-specific interview plan to confident practice" data-playing={playing}>
    <div className={styles.header}>
     <span className={styles.headerTitle}><LayoutPanelTop size={16} aria-hidden="true"/> Example workspace</span>
     {motionEnabled&&<button type="button" className={styles.playback} aria-label={playbackLabel} title={playbackLabel} onClick={()=>{

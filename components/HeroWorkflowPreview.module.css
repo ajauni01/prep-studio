@@ -102,6 +102,41 @@
   margin-top: 14px;
 }
 
+.skillTags,
+.practiceKinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.skillTag,
+.practiceKinds span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  color: var(--text);
+  background: #304137;
+  border: 1px solid #4b6251;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.focusNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--green);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.focusNote svg {
+  flex: none;
+}
+
 .row {
   display: flex;
   min-width: 0;
@@ -230,6 +265,36 @@
   line-height: inherit;
 }
 
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.progressLabel strong {
+  color: var(--green);
+}
+
+.progressTrack {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  background: #44574a;
+  border-radius: 5px;
+}
+
+.progressTrack span {
+  display: block;
+  width: 68%;
+  height: 100%;
+  background: var(--green);
+  border-radius: inherit;
+  transform-origin: left;
+  animation: progress-in 650ms 120ms cubic-bezier(.31, .72, .37, 1) both;
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -287,6 +352,11 @@
   to { transform: scaleX(1); }
 }
 
+@keyframes progress-in {
+  from { transform: scaleX(.12); }
+  to { transform: scaleX(1); }
+}
+
 @keyframes wave {
   from { transform: scaleY(.45); }
   to { transform: scaleY(1); }
@@ -310,6 +380,7 @@
 @media (prefers-reduced-motion: reduce) {
   .scene,
   .uploadFill,
+  .progressTrack span,
   .frame[data-playing="true"] .waveBar { animation: none; }
 
   .playback,

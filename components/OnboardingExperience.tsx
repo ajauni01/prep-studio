@@ -231,8 +231,8 @@ export default function OnboardingExperience({ accountKey, signal, dark, onToggl
         <section className="rr-welcome">
           <div className="rr-welcome-copy">
             {invited && <p className="journey-invite">You’re invited to try Prep Studio.</p>}
-            <h1>Interview prep <em>built for your role.</em></h1>
-            <p>Build a plan from public sources about your target company. Rehearse realistic questions out loud and get feedback for your next answer.</p>
+            <h1>Know what to practice. <em>Show up ready.</em></h1>
+            <p>Build a focused interview plan from your job post, résumé, and company research. Practice the skills that matter and rehearse every answer with confidence.</p>
             <div className="rr-cta-line">
               <a className="rr-btn rr-btn-primary" href="#free-practice">Try a free question <ArrowRight size={18} aria-hidden="true"/></a>
               <button type="button" className="rr-btn rr-btn-outline" onClick={() => step("survey")}>Build my plan</button>
